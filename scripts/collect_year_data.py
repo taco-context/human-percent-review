@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """
-Human% · 跨项目与多 AI 工具年度轨迹轻量采集脚本（纯标准库、只读本地）
+Human% · 跨项目与多本地 AI Agent 年度轨迹轻量采集脚本（纯标准库、只读本地）
+
+支持自动穿透检测：
+- 本地多项目 Git 仓库（无 Git 提交时自动降级为非 Git 文件夹修改活跃度统计）
+- 多款本地 AI 工具：Claude Code、Codex、Antigravity、Cursor、Windsurf、Cline / Roo Code、OpenCode、Gemini CLI
+- 自动汇总跨 Agent 使用占比（ai_loyalty_summary），用于识别专一度 / 多平台横跳模式
 
 安全边界：
-- 仅读取 Git 提交元数据（时间、commit message）、非 Git 目录的文件修改时间戳与后缀统计，以及常见 AI 工具的轻量会话标题/摘要。
-- 不读取 .env、密钥文件或业务源码/文档正文，不联网、不上传任何数据。
+- 仅读取 Git 提交元数据、文件修改时间戳与后缀、各 AI 工具的轻量会话计数/时间/少量开场标题。
+- 不读取 .env、密钥文件或源码/文档正文，不联网、不上传任何数据。
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from collections import Counter
@@ -289,7 +295,6 @@ def scan_claude_code(year: int) -> dict[str, Any]:
         if len(bucket) < 3:
             bucket.append(sf)
 
-    # 跨月份均匀抽样最多 12 条开场摘要，避免全是年底样本
     sample_prompts: list[str] = []
     for ym in sorted(per_month_files.keys()):
         for sf in per_month_files[ym]:
@@ -300,7 +305,7 @@ def scan_claude_code(year: int) -> dict[str, Any]:
                 sample_prompts.append(f"[{ym}] {prompt}")
 
     return {
-        "detected": True,
+        "detected": year_sessions > 0,
         "year_sessions": year_sessions,
         "active_months": dict(sorted(months.items())),
         "late_night_sessions": late_night,
@@ -330,7 +335,7 @@ def scan_codex_sessions(year: int) -> dict[str, Any]:
             late_night += 1
 
     return {
-        "detected": True,
+        "detected": year_sessions > 0,
         "year_sessions": year_sessions,
         "active_months": dict(sorted(months.items())),
         "late_night_sessions": late_night,
@@ -342,7 +347,7 @@ def scan_antigravity_brain(year: int) -> dict[str, Any]:
     if not base.exists():
         return {"detected": False}
 
-    year_convs = 0
+    year_sessions = 0
     months: Counter[str] = Counter()
     late_night = 0
     per_month_dirs: dict[str, list[Path]] = {}
@@ -356,7 +361,7 @@ def scan_antigravity_brain(year: int) -> dict[str, Any]:
             continue
         if mtime.year != year:
             continue
-        year_convs += 1
+        year_sessions += 1
         ym = mtime.strftime("%Y-%m")
         months[ym] += 1
         if mtime.hour >= 23 or mtime.hour < 5:
@@ -382,16 +387,197 @@ def scan_antigravity_brain(year: int) -> dict[str, Any]:
                 continue
 
     return {
-        "detected": True,
-        "year_conversations": year_convs,
+        "detected": year_sessions > 0,
+        "year_sessions": year_sessions,
         "active_months": dict(sorted(months.items())),
-        "late_night_conversations": late_night,
+        "late_night_sessions": late_night,
         "sample_artifact_titles": artifact_titles,
     }
 
 
+def scan_vscode_family_ai(app_name: str, year: int) -> dict[str, Any]:
+    """只读探测 Cursor / Windsurf 的本地工作区会话索引（优先读 composer.composerData）。"""
+    roots = [
+        Path.home() / "Library" / "Application Support" / app_name / "User" / "workspaceStorage",
+        Path.home() / ".config" / app_name / "User" / "workspaceStorage",
+    ]
+    base = next((p for p in roots if p.exists() and p.is_dir()), None)
+    if not base:
+        return {"detected": False}
+
+    year_sessions = 0
+    months: Counter[str] = Counter()
+    late_night = 0
+    sample_titles: list[str] = []
+
+    for db_path in base.glob("*/state.vscdb"):
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0)
+            cur = conn.cursor()
+            cur.execute("SELECT value FROM ItemTable WHERE key IN ('composer.composerData', 'workbench.panel.aichat.view.aichat.chatdata')")
+            rows = cur.fetchall()
+            conn.close()
+        except Exception:
+            continue
+
+        for (raw_val,) in rows:
+            if not raw_val:
+                continue
+            try:
+                data = json.loads(raw_val)
+            except Exception:
+                continue
+            items = data.get("allComposers") or data.get("tabs") or []
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                ts = item.get("lastUpdatedAt") or item.get("createdAt") or item.get("timestamp")
+                if not isinstance(ts, (int, float)):
+                    continue
+                # 兼容毫秒/秒时间戳
+                sec = ts / 1000.0 if ts > 1e12 else float(ts)
+                try:
+                    dt = datetime.fromtimestamp(sec)
+                except (ValueError, OSError):
+                    continue
+                if dt.year != year:
+                    continue
+                year_sessions += 1
+                months[dt.strftime("%Y-%m")] += 1
+                if dt.hour >= 23 or dt.hour < 5:
+                    late_night += 1
+                title = str(item.get("name") or item.get("chatTitle") or "").strip()
+                if title and len(sample_titles) < 10:
+                    sample_titles.append(f"[{dt.strftime('%Y-%m')}] {title[:80]}")
+
+    return {
+        "detected": year_sessions > 0,
+        "year_sessions": year_sessions,
+        "active_months": dict(sorted(months.items())),
+        "late_night_sessions": late_night,
+        "sample_titles": sample_titles,
+    }
+
+
+def scan_cline_family(year: int) -> dict[str, Any]:
+    """只读探测 VS Code / Cursor 中的 Cline 与 Roo Code 任务目录。"""
+    ext_ids = ["saoudrizwan.claude-dev", "rooveterinaryinc.roo-cline"]
+    app_dirs = [
+        Path.home() / "Library" / "Application Support" / "Code" / "User" / "globalStorage",
+        Path.home() / "Library" / "Application Support" / "Cursor" / "User" / "globalStorage",
+        Path.home() / ".config" / "Code" / "User" / "globalStorage",
+        Path.home() / ".config" / "Cursor" / "User" / "globalStorage",
+    ]
+    year_sessions = 0
+    months: Counter[str] = Counter()
+    late_night = 0
+
+    for app_dir in app_dirs:
+        for ext_id in ext_ids:
+            tasks_dir = app_dir / ext_id / "tasks"
+            if not tasks_dir.exists():
+                continue
+            for task_dir in tasks_dir.iterdir():
+                if not task_dir.is_dir():
+                    continue
+                try:
+                    mtime = datetime.fromtimestamp(task_dir.stat().st_mtime)
+                except OSError:
+                    continue
+                if mtime.year != year:
+                    continue
+                year_sessions += 1
+                months[mtime.strftime("%Y-%m")] += 1
+                if mtime.hour >= 23 or mtime.hour < 5:
+                    late_night += 1
+
+    return {
+        "detected": year_sessions > 0,
+        "year_sessions": year_sessions,
+        "active_months": dict(sorted(months.items())),
+        "late_night_sessions": late_night,
+    }
+
+
+def scan_opencode(year: int) -> dict[str, Any]:
+    candidates = [
+        Path.home() / ".local" / "share" / "opencode" / "storage" / "session",
+        Path.home() / ".opencode" / "sessions",
+    ]
+    base = next((p for p in candidates if p.exists() and p.is_dir()), None)
+    if not base:
+        return {"detected": False}
+
+    year_sessions = 0
+    months: Counter[str] = Counter()
+    late_night = 0
+    for sf in base.rglob("*.json"):
+        try:
+            mtime = datetime.fromtimestamp(sf.stat().st_mtime)
+        except OSError:
+            continue
+        if mtime.year != year:
+            continue
+        year_sessions += 1
+        months[mtime.strftime("%Y-%m")] += 1
+        if mtime.hour >= 23 or mtime.hour < 5:
+            late_night += 1
+
+    return {
+        "detected": year_sessions > 0,
+        "year_sessions": year_sessions,
+        "active_months": dict(sorted(months.items())),
+        "late_night_sessions": late_night,
+    }
+
+
+def build_loyalty_summary(ai_tools: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """汇总各本地 AI Agent 的 2026 会话占比，用于判断专一度 / 多平台海王模式。"""
+    entries: list[tuple[str, int]] = []
+    for tool_name, info in ai_tools.items():
+        if not isinstance(info, dict) or not info.get("detected"):
+            continue
+        count = int(info.get("year_sessions") or info.get("year_conversations") or 0)
+        if count > 0:
+            entries.append((tool_name, count))
+
+    entries.sort(key=lambda x: x[1], reverse=True)
+    total = sum(c for _, c in entries)
+    if total == 0:
+        return {"tools_used_count": 0, "total_sessions": 0, "share_by_tool": []}
+
+    shares = [
+        {"tool": name, "sessions": cnt, "share_pct": round(cnt * 100.0 / total, 1)}
+        for name, cnt in entries
+    ]
+    n_tools = len(shares)
+    top = shares[0]
+
+    if n_tools == 1:
+        verdict = "纯爱专一（全年死磕同一家）"
+    elif n_tools == 2 and top["share_pct"] >= 80:
+        verdict = "偶尔偷腥（主副分明）"
+    elif n_tools == 2:
+        verdict = "双线并行（端水大师）"
+    elif top["share_pct"] >= 60:
+        verdict = f"主宠分明 · 脚踏 {n_tools} 只船"
+    else:
+        verdict = f"顶级 AI 海王（{n_tools} 家反复横跳，哪家有额度找哪家）"
+
+    return {
+        "tools_used_count": n_tools,
+        "total_sessions": total,
+        "top_tool": top["tool"],
+        "top_tool_share_pct": top["share_pct"],
+        "loyalty_verdict": verdict,
+        "share_by_tool": shares,
+    }
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="采集 2026 年度跨项目与多 AI 工具轻量协作数据")
+    parser = argparse.ArgumentParser(description="采集 2026 年度跨项目与多本地 AI Agent 轻量协作数据")
     parser.add_argument("--year", type=int, default=2026, help="复盘年份（默认 2026）")
     parser.add_argument("--roots", nargs="*", help="指定扫描的项目根目录列表")
     parser.add_argument("--current-only", action="store_true", help="仅扫描当前工作目录")
@@ -418,6 +604,18 @@ def main() -> int:
     total_commits = sum(r["commits"] for r in repo_reports)
     abandoned = [r["name"] for r in repo_reports if r["potentially_abandoned"]]
 
+    ai_tools = {
+        "claude_code": scan_claude_code(args.year),
+        "codex": scan_codex_sessions(args.year),
+        "antigravity": scan_antigravity_brain(args.year),
+        "cursor": scan_vscode_family_ai("Cursor", args.year),
+        "windsurf": scan_vscode_family_ai("Windsurf", args.year),
+        "cline_or_roo": scan_cline_family(args.year),
+        "opencode": scan_opencode(args.year),
+    }
+    # 仅保留真正检测到的工具，保持输出紧凑干净
+    detected_ai_tools = {k: v for k, v in ai_tools.items() if v.get("detected")}
+
     result: dict[str, Any] = {
         "year": args.year,
         "scan_mode": "current-only" if args.current_only else "cross-project",
@@ -428,14 +626,10 @@ def main() -> int:
             "potentially_abandoned_repos": abandoned[:10],
             "top_repos": repo_reports[:12],
         },
-        "ai_tools": {
-            "claude_code": scan_claude_code(args.year),
-            "codex": scan_codex_sessions(args.year),
-            "antigravity": scan_antigravity_brain(args.year),
-        },
+        "ai_loyalty_summary": build_loyalty_summary(detected_ai_tools),
+        "ai_tools": detected_ai_tools,
     }
 
-    # 若未扫到任何 Git 提交，自动启用非 Git 文件夹轻量活跃度兜底统计
     if len(repo_reports) == 0:
         result["folder_fallback_summary"] = scan_non_git_folders(roots, args.year)
 

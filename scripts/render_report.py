@@ -1124,14 +1124,29 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="生成 Human% 2026 年度 BYTI 网页报告（含思维链彩蛋与 3:4 分享卡）")
-    parser.add_argument("--json", required=True, help="JSON 字符串或 JSON 文件路径")
+    parser = argparse.ArgumentParser(description="生成 Human% 2026 年度网页报告（含思维链彩蛋与 3:4 分享卡）")
+    parser.add_argument("--json", required=True, help="元数据 JSON 字符串或 JSON 文件路径")
+    parser.add_argument("--thinking-file", default=None, help="可选：独立编写的思维链毒舌吐槽 Markdown/文本文件路径")
+    parser.add_argument("--letter-file", default=None, help="可选：独立编写的深度年终复盘信 Markdown/文本文件路径")
+    parser.add_argument("--thinking-seconds", type=int, default=None, help="可选：覆盖思维链显示的思考秒数")
     parser.add_argument("--output", default="human-percent-2026-report.html", help="输出 HTML 路径")
     parser.add_argument("--assets-dir", default=None, help="可选角色插画目录（默认自动寻找）")
     args = parser.parse_args()
 
     raw = args.json.strip()
     payload = json.loads(raw) if raw.startswith("{") else json.loads(Path(raw).read_text(encoding="utf-8"))
+
+    if args.thinking_file:
+        t_body = Path(args.thinking_file).read_text(encoding="utf-8").strip()
+        if t_body:
+            existing = payload.get("thinking")
+            seconds = args.thinking_seconds or (existing.get("seconds") if isinstance(existing, dict) else 42) or 42
+            payload["thinking"] = {"seconds": seconds, "body": t_body}
+
+    if args.letter_file:
+        l_body = Path(args.letter_file).read_text(encoding="utf-8").strip()
+        if l_body:
+            payload["letter"] = l_body
 
     out_path = Path(args.output).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)

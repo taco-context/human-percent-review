@@ -18,6 +18,7 @@ import argparse
 import base64
 import html
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -155,9 +156,18 @@ def esc(value: Any) -> str:
     return html.escape(str(value or ""), quote=True)
 
 
+def render_inline_md(text: str) -> str:
+    """安全的轻量行内 Markdown 渲染（先转义 HTML，再转换加粗/行内代码/斜体）。"""
+    safe = esc(text)
+    safe = re.sub(r"`([^`]+)`", r'<code class="inline-code">\1</code>', safe)
+    safe = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", safe)
+    safe = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", safe)
+    return safe
+
+
 def render_paragraphs(text: str) -> str:
     parts = [p.strip() for p in str(text or "").split("\n") if p.strip()]
-    return "".join(f"<p>{esc(p)}</p>" for p in parts)
+    return "".join(f"<p>{render_inline_md(p)}</p>" for p in parts)
 
 
 def render_axes_html(axes_data: dict[str, Any], raw_code: str) -> str:
@@ -192,22 +202,50 @@ def render_axes_html(axes_data: dict[str, Any], raw_code: str) -> str:
 
 
 def render_letter_body_html(payload: dict[str, Any]) -> str:
-    """支持纯信件文本 letter，也兼容结构化 sections，统一渲染成自然流畅的对话框信件流。"""
+    """支持纯信件文本 letter（兼容常见 Markdown 语法），也兼容结构化 sections。"""
     letter = payload.get("letter")
     if isinstance(letter, str) and letter.strip():
         out: list[str] = []
+        list_buf: list[str] = []
+
+        def flush_list() -> None:
+            if list_buf:
+                out.append(f'<ul class="letter-list">{"".join(list_buf)}</ul>')
+                list_buf.clear()
+
         for raw_line in letter.splitlines():
             line = raw_line.strip()
             if not line:
+                flush_list()
+                continue
+            if line in ("---", "***", "___"):
+                flush_list()
+                out.append('<hr class="letter-hr" />')
                 continue
             if line.startswith("### "):
-                out.append(f'<h4 class="letter-h4">{esc(line[4:].strip())}</h4>')
+                flush_list()
+                out.append(f'<h4 class="letter-h4">{render_inline_md(line[4:].strip())}</h4>')
             elif line.startswith("## "):
-                out.append(f'<h3 class="letter-h3">{esc(line[3:].strip())}</h3>')
+                flush_list()
+                out.append(f'<h3 class="letter-h3">{render_inline_md(line[3:].strip())}</h3>')
             elif line.startswith("# "):
-                out.append(f'<h2 class="letter-h2">{esc(line[2:].strip())}</h2>')
+                flush_list()
+                out.append(f'<h2 class="letter-h2">{render_inline_md(line[2:].strip())}</h2>')
+            elif re.fullmatch(r"\*\*[^*]+\*\*", line):
+                # 整行加粗（如 **1. 标题**）自动升级为清爽小标题，彻底消除裸星号
+                flush_list()
+                out.append(f'<h4 class="letter-h4">{render_inline_md(line[2:-2].strip())}</h4>')
+            elif line.startswith(("> ", "＞ ")):
+                flush_list()
+                out.append(f'<blockquote class="letter-quote">{render_inline_md(line[2:].strip())}</blockquote>')
+            elif re.match(r"^[-*•]\s+", line):
+                item_text = re.sub(r"^[-*•]\s+", "", line)
+                list_buf.append(f"<li>{render_inline_md(item_text)}</li>")
             else:
-                out.append(f"<p>{esc(line)}</p>")
+                flush_list()
+                out.append(f"<p>{render_inline_md(line)}</p>")
+
+        flush_list()
         return "".join(out)
 
     # 兼容 sections 结构，直接流式排版为对话框自然段落
@@ -220,7 +258,7 @@ def render_letter_body_html(payload: dict[str, Any]) -> str:
         body = str(sec.get("body") or "").strip()
         items = sec.get("items") if isinstance(sec.get("items"), list) else []
         if title:
-            out.append(f'<h3 class="letter-h3">{esc(title)}</h3>')
+            out.append(f'<h3 class="letter-h3">{render_inline_md(title)}</h3>')
         if body:
             out.append(render_paragraphs(body))
         for it in items:
@@ -228,11 +266,11 @@ def render_letter_body_html(payload: dict[str, Any]) -> str:
                 it_title = str(it.get("title") or "").strip()
                 it_detail = str(it.get("detail") or it.get("body") or "").strip()
                 if it_title:
-                    out.append(f'<h4 class="letter-h4">{esc(it_title)}</h4>')
+                    out.append(f'<h4 class="letter-h4">{render_inline_md(it_title)}</h4>')
                 if it_detail:
                     out.append(render_paragraphs(it_detail))
             elif it:
-                out.append(f"<p>{esc(it)}</p>")
+                out.append(f"<p>{render_inline_md(str(it))}</p>")
     return "".join(out)
 
 
@@ -769,6 +807,33 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
       font-weight: 700;
       margin: 18px 0 6px;
       color: var(--accent);
+    }}
+    .letter-list {{
+      margin: 10px 0 12px 20px;
+      display: grid;
+      gap: 6px;
+    }}
+    .letter-quote {{
+      margin: 14px 0;
+      padding: 10px 16px;
+      border-left: 3px solid var(--accent);
+      background: #F8F9F8;
+      border-radius: 0 10px 10px 0;
+      color: var(--muted);
+      font-size: 14px;
+    }}
+    .letter-hr {{
+      margin: 22px 0;
+      border: none;
+      border-top: 1px dashed var(--line);
+    }}
+    .inline-code {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9em;
+      background: #F3F4F3;
+      color: var(--ink);
+      padding: 1px 6px;
+      border-radius: 5px;
     }}
 
     .page-footer {{

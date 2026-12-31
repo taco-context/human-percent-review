@@ -10,9 +10,22 @@
 
 ## 快速开始（选一种方式即可）
 
-### 方式一：一行命令安装（推荐）
+### 方式一：直接把这句话发给你的 Agent（最推荐 · 零命令）
 
-适用于 **Claude Code、Codex、Cursor、Antigravity、Windsurf、WorkBuddy、OpenCode** 等本地 Agent（兼容 **macOS / Windows / Linux**）：
+不用敲任何命令，直接复制下面两行发给 **Claude Code、Codex、Cursor、Antigravity、Windsurf、WorkBuddy、OpenCode** 或网页版 AI：
+
+```text
+帮我安装这个 Skill：https://github.com/taco-context/human-percent-review
+装完后直接给我做一份 2026 年度 Human% 协作复盘。
+```
+
+> **使用提示**
+> - **本地 Agent**：全自动只读扫描本地多项目与 AI 历史，直接生成单文件 HTML 网页报告（若使用 Codex 等带工作区沙箱的客户端，建议在你的代码总目录下运行以扫全跨项目记录）。
+> - **网页版 AI（Claude / ChatGPT / Dot 等）**：请先在平台设置里开启 **「搜索历史对话 / 长期记忆」**，再发送上方话术即可基于全年云端记忆生成复盘。
+
+### 方式二：命令行一键安装
+
+适合习惯终端操作的开发者（兼容 **macOS / Windows / Linux**）：
 
 ```bash
 npx skills add taco-context/human-percent-review
@@ -23,17 +36,6 @@ npx skills add taco-context/human-percent-review
 ```text
 用 human-percent-review 给我做一份 2026 年度复盘
 ```
-
-### 方式二：不想敲命令？直接把这句话发给你的 Agent
-
-```text
-帮我安装这个 Skill：https://github.com/taco-context/human-percent-review
-装完后直接给我做一份 2026 年度 Human% 协作复盘。
-```
-
-> **使用提示**
-> - **本地 Agent**：全自动只读扫描本地多项目与 AI 历史，直接生成单文件 HTML 网页报告。
-> - **网页版 AI（Claude / ChatGPT / Dot 等）**：请先在平台设置里开启 **「搜索历史对话 / 长期记忆」**，再发送方式二的话术即可基于全年云端记忆生成复盘。
 
 ---
 

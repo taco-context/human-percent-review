@@ -1,40 +1,87 @@
 # Human% · 2026 年度协作复盘 Skill
 
-一个通用的 AI Agent 年度复盘 Skill，支持跨本地多项目（Git 仓库）与多款 AI 工具历史记录（Claude Code、Codex / Dot、Antigravity 等）自动采集分析，也可在纯对话环境下优雅降级为基于长期记忆复盘。
-
-运行后自动生成一份 **单文件 MBTI 式年度网页报告**（含首屏人格档案、紧凑四维协作光谱、量化数据快照、AI 对话框年终复盘信、伪装成「已深度思考」折叠思维链的隐藏毒舌吐槽彩蛋，以及一键弹出的 3:4 脱敏小红书分享卡）。
+> 一键穿透你电脑上的多个项目与多款本地 AI 工具，算出你的 **2026 年度含人量（Human%）** 与 **16 型协作人格**，生成一份单文件网页报告——表面是冷静锋利的**第一性原理年终复盘信**，点开顶部「已深度思考」却是 **AI 憋了一整年的红温吐槽（含跨平台海王占比 & 高频口头禅处刑）**，还可一键保存 **1080×1440 高清 3:4 小红书分享卡**。
 
 ---
 
-## 快速安装
+## 一行命令安装（推荐）
 
-### 方式一：命令行一键安装（支持 Claude Code / Cursor / Codex / Antigravity 等）
+支持 **Claude Code、Codex、Cursor、Antigravity、Windsurf、WorkBuddy、OpenCode** 等主流 Agent（兼容 **macOS / Windows / Linux**）：
 
 ```bash
 npx skills add taco-context/human-percent-review
 ```
 
-### 方式二：直接发给你的 AI Agent 安装
+装完之后，直接对你的 Agent 说一句：
 
-把下面这句话复制发给任意支持 Skill 的 Agent：
+> **「帮我跑一下 human-percent-review，做一份 2026 年度复盘。」**
 
-> 帮我安装这个 Skill：`https://github.com/taco-context/human-percent-review`，装完后用它给我做一份 2026 年度 Human% 协作复盘。
+<details>
+<summary>不方便敲命令？也可以直接丢给 Agent 安装 / 云端网页版用法</summary>
+
+- **本地 Agent 直接安装**：发这句话给你的 Agent：
+  `帮我安装这个 Skill：https://github.com/taco-context/human-percent-review，装完后用它给我做一份 2026 年度 Human% 复盘。`
+- **云端网页版 AI（Claude / ChatGPT / Dot 等）**：先在平台设置里开启「历史对话检索 / 长期记忆」，再发上面的链接，即可基于全年云端记忆生成复盘。
+
+</details>
 
 ---
 
-## 包含内容
+## 它能做到什么？
+
+- **跨项目 + 跨 7 大本地 AI 自动穿透**：
+  - 自动扫描本地多项目 Git 仓库提交习惯、深夜占比、返工率与潜在烂尾仓库；**0 Git 提交（非程序员/写作者/设计师）自动切换为非 Git 文件夹 2026 活跃度统计**。
+  - 自动探测本机 **Claude Code、Codex、Antigravity、Cursor、Windsurf、Cline / Roo Code、OpenCode** 的全年会话分布，算出你的**年度正宫 AI vs 深夜备胎 AI** 以及**高频驯化口头禅**。
+- **表里反差双层写作（独立成文、深度不缩水）**：
+  - 表面：遵循长期观察者与第一性原理的完整深度年终复盘信；
+  - 彩蛋：伪装成「已深度思考」折叠思维链的 AI 红温毒舌内心 OS，点开瞬间破防又爆笑。
+- **一键导出 1080×1440 高清 3:4 分享卡**：
+  - 首页保持极简干净；点击「预览分享卡」→「保存高清 PNG」，纯本地 Canvas 直出脱敏小红书分享图，不泄露任何具体项目机密。
+
+---
+
+## 16 型官方协作人格图鉴
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="assets/HKRB.webp" width="110" /><br/><b>我来吧 · MINE</b><br/><sub>看完 AI 的回答，你突然恢复了自主意识。</sub></td>
+    <td align="center" width="25%"><img src="assets/HKRS.png" width="110" /><br/><b>人力「资源」 · TOOL</b><br/><sub>你调用了它的算力，它调用了你。</sub></td>
+    <td align="center" width="25%"><img src="assets/HKPB.png" width="110" /><br/><b>已读不回用户 · SEEN</b><br/><sub>你说得对，但我有自己的想法。</sub></td>
+    <td align="center" width="25%"><img src="assets/HKPS.webp" width="110" /><br/><b>实习生 · OKOK</b><br/><sub>好的，收到，我先学习一下。转正时间待定。</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/HLRB.webp" width="110" /><br/><b>西西弗斯 · LOOP</b><br/><sub>你好不容易把工作推给了 AI，工作又滚了回来。</sub></td>
+    <td align="center"><img src="assets/HLRS.png" width="110" /><br/><b>人工智能的人工部分 · HUMA-N</b><br/><sub>目前尚不清楚谁在辅助谁。</sub></td>
+    <td align="center"><img src="assets/HLPB.webp" width="110" /><br/><b>突然智人 · IQUP</b><br/><sub>刚才那一瞬间，人类完成了进化。</sub></td>
+    <td align="center"><img src="assets/HLPS.webp" width="110" /><br/><b>碳基小模型 · CARB-2B</b><br/><sub>参数不详，支持离线运行，主要能源为碳水化合物。</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/AKRB.webp" width="110" /><br/><b>大语言模型的小领导 · PUA!</b><br/><sub>官不大，意见不少。</sub></td>
+    <td align="center"><img src="assets/AKRS.png" width="110" /><br/><b>人类水印 · MARK</b><br/><sub>主要作用是证明这份东西确实经过人手。</sub></td>
+    <td align="center"><img src="assets/AKPB.webp" width="110" /><br/><b>一句话的事 · EZPZ</b><br/><sub>别人说「一句话的事」是客套，你是实话。</sub></td>
+    <td align="center"><img src="assets/AKPS.png" width="110" /><br/><b>草履虫 · CVVV</b><br/><sub>接收刺激，作出反应。</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/ALRB.webp" width="110" /><br/><b>女娲 · FIX-R</b><br/><sub>AI 负责捅破天，你负责补天。</sub></td>
+    <td align="center"><img src="assets/ALRS.png" width="110" /><br/><b>模型它爹 · BABA</b><br/><sub>别人望子成龙，你望机成龙。</sub></td>
+    <td align="center"><img src="assets/ALPB.png" width="110" /><br/><b>谢谢 AI · 3QAI</b><br/><sub>以上内容由 AI 完成，本人负责感谢。</sub></td>
+    <td align="center"><img src="assets/ALPS.webp" width="110" /><br/><b>两脚转接头 · USBC</b><br/><sub>一根有五险一金的数据线。</sub></td>
+  </tr>
+</table>
+
+---
+
+## 目录结构与隐私承诺
 
 ```text
 human-percent-review/
-├── SKILL.md                      # 通用 Agent Skill 规范与测算标准
+├── SKILL.md                      # 通用 Agent Skill 规范与 16 型人格测算标准
 ├── scripts/
-│   ├── collect_year_data.py      # 零依赖只读采集脚本（跨本地 Git 仓库 + 多 AI 工具摘要）
-│   └── render_report.py          # 单文件 HTML 网页报告 + 3:4 脱敏分享卡渲染器
+│   ├── collect_year_data.py      # 纯标准库跨系统只读采集脚本（零联网、零依赖）
+│   └── render_report.py          # 单文件网页报告 + 原生 Canvas 1080×1440 PNG 导出器
 └── assets/                       # 16 款官方协作人格插画（离线内联，零外链）
 ```
 
-## 隐私说明
-
-- 所有扫描与报告渲染均在本地完成，纯 Python 3 标准库实现，**不联网、不上传任何数据**。
-- 采集脚本仅读取 Git 提交元数据（时间与 commit message）及本地 AI 工具的轻量会话摘要，**不读取 `.env`、密钥文件或代码正文**。
-- 弹窗内的 3:4 分享卡已做脱敏处理，不含具体私密项目名与对话原话，可直接截图分享。
+- **纯本地、零联网、零埋点**：所有脚本仅使用 Python 3 标准库，无任何网络请求与遥测上报。
+- **只读元数据**：仅统计 Git 提交元数据、文件修改时间戳与本地 AI 会话轻量摘要，绝不读取 `.env`、密钥文件或源码正文。
+- **分享卡天然脱敏**：弹窗分享卡仅展示含人量、人格代号与汇总数字，不暴露具体项目名称与隐私旧账。

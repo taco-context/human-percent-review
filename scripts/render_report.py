@@ -442,6 +442,20 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
         if stat_items:
             stats_html = f'<div class="stats-row">{"".join(stat_items)}</div>'
 
+    # 第二屏底部极简趣味线索（年度正宫 vs 深夜备胎 / 高频口头禅，绝不放首页）
+    fun_facts = payload.get("fun_facts") if isinstance(payload.get("fun_facts"), list) else []
+    fun_facts_html = ""
+    if fun_facts:
+        ff_items = []
+        for ff in fun_facts[:2]:
+            if isinstance(ff, dict) and ff.get("label") and ff.get("value"):
+                ff_items.append(
+                    f'<div class="fun-item"><span class="fun-k">{esc(ff["label"])}</span>'
+                    f'<span class="fun-v">{render_inline_md(str(ff["value"]))}</span></div>'
+                )
+        if ff_items:
+            fun_facts_html = f'<div class="fun-strip">{"".join(ff_items)}</div>'
+
     axes_data = payload.get("axes") if isinstance(payload.get("axes"), dict) else {}
     axes_html = render_axes_html(axes_data, raw_code)
     thinking_html = render_thinking_html(payload)
@@ -464,6 +478,25 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
         if img_src
         else f'<div class="art-fallback-card">{esc(code)}</div>'
     )
+
+    # 提供给前端原生 Canvas 一键导出 1080x1440 高清 PNG 的纯数据
+    canvas_card_data = json.dumps({
+        "headerLeft": "Human% 含人量",
+        "dateLabel": str(payload.get("date_label") or f"{year}-12-31"),
+        "name": persona["name"],
+        "alias": persona["alias"],
+        "quote": persona["quote"],
+        "canvas": persona["canvas"],
+        "accent": persona["accent"],
+        "pillBg": persona["pill_bg"],
+        "star": persona["star"],
+        "pills": [str(p)[:7] for p in pills[:4]],
+        "metrics": [{"label": lbl, "value": val} for lbl, val in metric_pairs],
+        "footer": str(payload.get("card_footer") or f"Human% 含人量 · {year} 年度协作档案 · 已脱敏"),
+        "imgSrc": img_src,
+        "code": code,
+        "fileName": f"human-percent-{year}-{persona['alias'].lower().replace('!', '')}.png",
+    }, ensure_ascii=False).replace("</", "<\\/")
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -736,6 +769,34 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
       font-size: 12.5px;
       color: var(--muted);
       line-height: 1.6;
+    }}
+
+    /* 第二屏底部极简趣味线索（年度正宫/备胎、口头禅） */
+    .fun-strip {{
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 10px;
+    }}
+    .fun-item {{
+      border: 1px dashed rgba(27, 30, 28, 0.14);
+      background: #FAFBF9;
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }}
+    .fun-k {{
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.03em;
+    }}
+    .fun-v {{
+      font-size: 12.5px;
+      color: var(--ink);
+      line-height: 1.55;
     }}
 
     /* 第三屏：AI 对话框风格年终信 + 伪装思维链彩蛋 */
@@ -1098,6 +1159,8 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
         <div class="axes-grid">
           {axes_html}
         </div>
+
+        {fun_facts_html}
       </section>
 
       <section class="chat-section">
@@ -1133,8 +1196,11 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
   <div class="modal-backdrop" id="card-modal" onclick="if(event.target===this) closeCard()">
     <div class="modal-shell">
       <div class="modal-bar">
-        <span>3:4 脱敏分享卡（右键卡片「截取节点屏幕截图」即可存高清 PNG）</span>
-        <button class="btn-ghost" onclick="closeCard()">关闭</button>
+        <span>3:4 脱敏小红书分享卡（1080×1440 高清）</span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-accent" style="padding:6px 15px; font-size:12px;" onclick="downloadCardPng()">保存高清 PNG</button>
+          <button class="btn-ghost" onclick="closeCard()">关闭</button>
+        </div>
       </div>
       <div class="share-card" id="share-card">
         <div>
@@ -1173,6 +1239,8 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
   </div>
 
   <script>
+    const CARD_DATA = {canvas_card_data};
+
     function openCard() {{
       document.getElementById('card-modal').classList.add('open');
     }}
@@ -1189,6 +1257,179 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
     document.addEventListener('keydown', (e) => {{
       if (e.key === 'Escape') closeCard();
     }});
+
+    function roundRectPath(ctx, x, y, w, h, r) {{
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }}
+
+    function drawSparkle(ctx, cx, cy, size, color, alpha) {{
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      const r = size / 2;
+      const inner = r * 0.24;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + inner, cy - inner);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx + inner, cy + inner);
+      ctx.lineTo(cx, cy + r);
+      ctx.lineTo(cx - inner, cy + inner);
+      ctx.lineTo(cx - r, cy);
+      ctx.lineTo(cx - inner, cy - inner);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }}
+
+    function downloadCardPng() {{
+      const W = 1080, H = 1440;
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const ctx = c.getContext('2d');
+      const d = CARD_DATA;
+      const fontSans = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+      const fontMono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
+      // 背景底色
+      ctx.fillStyle = d.canvas;
+      ctx.fillRect(0, 0, W, H);
+
+      // 顶栏
+      ctx.fillStyle = d.accent;
+      ctx.font = '700 29px ' + fontSans;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(d.headerLeft, 60, 52);
+
+      ctx.font = '600 28px ' + fontMono;
+      ctx.textAlign = 'right';
+      ctx.fillText(d.dateLabel, W - 60, 52);
+
+      // 超大称号 + 微斜实心贴纸
+      const titleSize = d.name.length >= 7 ? 60 : (d.name.length >= 5 ? 86 : 100);
+      ctx.fillStyle = '#1B1E1C';
+      ctx.font = '800 ' + titleSize + 'px ' + fontSans;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(d.name, 60, 178);
+
+      ctx.save();
+      ctx.font = '900 50px ' + fontSans;
+      const badgeTextW = ctx.measureText(d.alias).width;
+      const bw = badgeTextW + 72;
+      const bh = 86;
+      const bx = W - 60 - bw / 2;
+      const by = 176;
+      ctx.translate(bx, by);
+      ctx.rotate(-3.2 * Math.PI / 180);
+      roundRectPath(ctx, -bw / 2, -bh / 2, bw, bh, 26);
+      ctx.fillStyle = d.accent;
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(d.alias, 0, 2);
+      ctx.restore();
+
+      // 四角星点缀
+      drawSparkle(ctx, 108, 560, 56, d.star, 0.9);
+      drawSparkle(ctx, 160, 488, 26, d.star, 0.7);
+      drawSparkle(ctx, W - 116, 780, 48, d.star, 0.88);
+
+      const finishRender = () => {{
+        // 居中原版金句
+        ctx.fillStyle = '#1B1E1C';
+        ctx.font = '700 35px ' + fontSans;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(d.quote, W / 2, 1010);
+
+        // 4 枚胶囊标签
+        const gap = 18;
+        const totalW = W - 120;
+        const pillW = (totalW - gap * 3) / 4;
+        const pillH = 68;
+        const pillY = 1072;
+        d.pills.forEach((p, idx) => {{
+          const px = 60 + idx * (pillW + gap);
+          roundRectPath(ctx, px, pillY, pillW, pillH, 34);
+          ctx.fillStyle = d.pillBg;
+          ctx.fill();
+          ctx.fillStyle = d.accent;
+          ctx.font = '700 26px ' + fontSans;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(p, px + pillW / 2, pillY + pillH / 2 + 1);
+        }});
+
+        // 虚线分割
+        ctx.save();
+        ctx.strokeStyle = 'rgba(27, 30, 28, 0.16)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 10]);
+        ctx.beginPath();
+        ctx.moveTo(60, 1184);
+        ctx.lineTo(W - 60, 1184);
+        ctx.stroke();
+        ctx.restore();
+
+        // 底部 3 列指标
+        const colW = (W - 120) / 3;
+        d.metrics.forEach((m, idx) => {{
+          const cx = 60 + colW * idx + colW / 2;
+          ctx.fillStyle = d.accent;
+          ctx.font = '600 25px ' + fontSans;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillText(m.label, cx, 1216);
+
+          ctx.fillStyle = '#1B1E1C';
+          ctx.font = '800 48px ' + fontSans;
+          ctx.fillText(m.value, cx, 1256);
+        }});
+
+        // 底部落款
+        ctx.fillStyle = '#525854';
+        ctx.globalAlpha = 0.85;
+        ctx.font = '500 21px ' + fontSans;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(d.footer, W / 2, H - 36);
+        ctx.globalAlpha = 1;
+
+        const link = document.createElement('a');
+        link.download = d.fileName;
+        link.href = c.toDataURL('image/png');
+        link.click();
+      }};
+
+      if (d.imgSrc) {{
+        const img = new Image();
+        img.onload = () => {{
+          const box = 640;
+          const scale = Math.min(box / img.width, box / img.height);
+          const iw = img.width * scale;
+          const ih = img.height * scale;
+          ctx.save();
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.drawImage(img, (W - iw) / 2, 260 + (box - ih) / 2, iw, ih);
+          ctx.restore();
+          finishRender();
+        }};
+        img.onerror = finishRender;
+        img.src = d.imgSrc;
+      }} else {{
+        finishRender();
+      }}
+    }}
   </script>
 </body>
 </html>

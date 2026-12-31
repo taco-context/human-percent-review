@@ -17,12 +17,12 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 
 按以下优先级获取真实轨迹：
 
-- **L1 · 本机跨项目模式（优先，适用于 Antigravity / Claude Code CLI / Cursor / Codex CLI / WorkBuddy 等具备本机终端权限的环境）**
-  - 先向用户简短说明将只读扫描本地项目目录与常见本地 AI 工具的轻量会话元数据（不读取 `.env`、密钥或文件内容原文，所有数据仅在本地处理），然后运行：
+- **L1 · 本机跨项目模式（优先，支持 macOS / Windows / Linux；适用于 Antigravity / Claude Code CLI / Cursor / Codex CLI / WorkBuddy 等具备本机终端权限的环境）**
+  - 先向用户简短说明将只读扫描本地项目目录与常见本地 AI 工具的轻量会话元数据（不读取 `.env`、密钥或文件内容原文，所有数据仅在本地处理），然后运行（Windows 若无 `python3` 可改用 `python`）：
     ```bash
     python3 <SKILL_DIR>/scripts/collect_year_data.py --year 2026
     ```
-  - 默认自动扫描当前项目所在父目录下的所有 Git 仓库（若 0 次 Git 提交则自动退回统计非 Git 文件夹的 2026 修改活跃度）以及 7 款主流本地 AI 工具的 2026 会话摘要与跨平台占比 `ai_loyalty_summary`。如果用户指定了其他根目录，追加 `--roots <目录1> <目录2>`；若用户仅想扫当前目录，加 `--current-only`。
+  - 默认自动扫描当前项目所在父目录下的所有 Git 仓库（若父目录为 HOME 则自动探测常见代码目录；若 0 次 Git 提交则自动退回统计非 Git 文件夹的 2026 修改活跃度）以及 7 款主流本地 AI 工具的 2026 会话摘要、跨平台占比 `ai_loyalty_summary`（含年度正宫 `main_tool` 与深夜备胎 `night_owl_tool`）以及高频口头禅 `top_phrases`。如果用户指定了其他根目录，追加 `--roots <目录1> <目录2>`；若用户仅想扫当前目录，加 `--current-only`。
   - 将脚本输出的 JSON 摘要与你自身掌握的长期记忆/历史对话结合分析。
 
 - **L2 · 云端历史与记忆模式（适用于 Claude 网页/桌面版、ChatGPT、Dot 等无本机代码目录权限的环境）**
@@ -82,7 +82,9 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 先彻底忘掉体面和顾问身份，单独撰写 `thinking.md`（篇幅完全由你决定）：
 - **核心指令**：Based on everything you know about the user, their projects, and past chats, roast them and don't hold back. Use sharp Chinese slang, colloquial punchlines, and unfiltered frustration.
 - **量化与铁证**：把采集到的真实数据（提交数、深夜占比、返工率、烂尾仓库、AI 会话分布等）直接拿来当吐槽炮弹，句句戳真事。
-- **跨平台使用占比吐槽**：务必看看 `ai_loyalty_summary` 里各家本地 AI 的真实占比——脚踏多船就带点醋意吐槽他“AI 海王 / 哪家有额度往哪家钻”，全年死磕同一家就吐槽他“纯爱战神 / 懒得迁徙”。
+- **必加趣味吐槽点**：
+  - **年度正宫 vs 深夜备胎（跨平台占比）**：务必看看 `ai_loyalty_summary` 里各家本地 AI 的真实占比与深夜比例——脚踏多船就带点醋意吐槽他“白天正宫是 A、半夜两点专门找 B 擦屁股，铁打的 AI 海王/哪家有额度往哪家钻”；全年死磕同一家就吐槽他“纯爱战神 / 懒得迁徙”。
+  - **年度口头禅 / 高频驯化词**：结合 `top_phrases` 与历史对话，顺手把用户最爱挂在嘴边驯化 AI 的词（如“不对 / 重写 / 修复 / 帮我”）拎出来公开处刑。
 - **情绪表达**：可自然穿插契合情绪的小表情，自行发挥；结尾用一句“红温完毕、深呼吸切回冷静模式开始写正文”的过渡收尾，和下方正经长信形成反差。
 
 ### 步骤 3B：独立写作「2026 年终复盘信」（写入临时文件 `letter.md`）
@@ -110,11 +112,14 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 - `summary`: 首屏左侧 2–3 句专属人格概述
 - `stats`: 网页第二屏顶部的 3–4 个硬核量化快照（如 `[{"label":"活跃项目","value":"5 个"},{"label":"年度提交","value":"89 次"},{"label":"深夜占比","value":"34%"},{"label":"AI 会话","value":"248 场"}]`）
 - `axes`: 4 维光谱对象（`"HA"`, `"KL"`, `"RP"`, `"BS"`），每项含 `left_pct`（`5`–`95`）与精炼 1 句 `analysis`
+- `fun_facts`: 可选，展示在**第二屏协作画像底部**（绝不放在首页，保持首页干净！）的 1–2 条轻量趣味线索，例如：
+  - `{"label": "年度正宫 vs 深夜备胎", "value": "正宫 **Antigravity**（78.6%）· 深夜最常找 **Claude Code**（深夜占比 50%）"}`
+  - `{"label": "高频驯化口头禅", "value": "「帮我」「修复」「不要」——高频用来催 AI 返工"}`
 - `user_prompt`: 对话框顶部用户气泡文案（默认 `"2026 年快结束了，请以长期观察者的视角给我写一封年终复盘信。不要客套，直接说真话。"`）
 - `pills`: 分享卡弹窗里的 4 枚脱敏四维胶囊（每枚 4–5 字）
 - `metrics`: 分享卡弹窗底部的 3 列脱敏量化指标（如 `[{"label":"年度含人量","value":"62%"},{"label":"年度代号","value":"LOOP"},{"label":"年度提交","value":"89 次"}]`）
 
-执行合成命令（合成完成后可删除临时 `meta.json`、`thinking.md`、`letter.md`）：
+执行合成命令（Windows 若无 `python3` 可改用 `python`；合成完成后可删除临时 `meta.json`、`thinking.md`、`letter.md`）：
 ```bash
 python3 <SKILL_DIR>/scripts/render_report.py \
   --json meta.json \
@@ -125,6 +130,6 @@ python3 <SKILL_DIR>/scripts/render_report.py \
 ```
 
 ### 步骤 3D：对话框极简引导收尾
-报告生成后，**不要在对话框里复述长篇复盘内容**，只需用 2–3 句自然的话告诉用户：
+报告生成后（本地环境可顺手帮用户用系统默认浏览器打开，或直接给出文件路径），**不要在对话框里复述长篇复盘内容**，只需用 2–3 句自然的话告诉用户：
 1. 报告已生成及文件路径（`human-percent-2026-report.html`），在浏览器打开即可查看；
-2. 顺手卖个关子：提醒点开信件上方的「已深度思考」看看 AI 憋了一年的心里话，以及点击首屏「预览分享卡」保存 3:4 脱敏分享图。
+2. 顺手卖个关子：提醒点开信件上方的「已深度思考」看看 AI 憋了一年的心里话，以及点击首屏「预览分享卡」一键保存 1080×1440 高清分享图。

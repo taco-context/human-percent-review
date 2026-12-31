@@ -123,6 +123,27 @@ def get_default_scan_roots(cwd: Path) -> list[Path]:
     return dedup or [cwd]
 
 
+def discover_home_top_level_repos(limit: int = 20) -> list[Path]:
+    """轻量检查用户主目录一级子目录中的 Git 仓库（如 ~/local-rag），不递归遍历 HOME。"""
+    home = Path.home().resolve()
+    repos: list[Path] = []
+    try:
+        children = sorted(home.iterdir())
+    except OSError:
+        return repos
+    for child in children:
+        if is_skippable_dir(child.name):
+            continue
+        try:
+            if child.is_dir() and (child / ".git").exists():
+                repos.append(child.resolve())
+                if len(repos) >= limit:
+                    break
+        except OSError:
+            continue
+    return repos
+
+
 def discover_git_repos(roots: list[Path], max_depth: int = 3, limit: int = 50) -> list[Path]:
     repos: list[Path] = []
     seen: set[Path] = set()
@@ -400,29 +421,114 @@ def scan_claude_code(year: int) -> dict[str, Any]:
     }
 
 
+def parse_iso_local(ts: str) -> datetime | None:
+    raw = (ts or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+        return dt.astimezone() if dt.tzinfo is not None else dt
+    except ValueError:
+        return None
+
+
 def scan_codex_sessions(year: int) -> dict[str, Any]:
-    base = Path.home() / ".codex" / "sessions"
-    if not base.exists():
+    codex_dir = Path.home() / ".codex"
+    if not codex_dir.exists():
+        return {"detected": False}
+
+    # 优先读取 session_index.jsonl（覆盖归档与跨月完整记录，避免只看 sessions/ 漏掉历史月份）
+    index_path = codex_dir / "session_index.jsonl"
+    if index_path.is_file():
+        by_id: dict[str, tuple[str, datetime]] = {}
+        try:
+            with index_path.open("r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    tid = str(obj.get("id") or "").strip()
+                    name = str(obj.get("thread_name") or "").strip()
+                    dt = parse_iso_local(str(obj.get("updated_at") or ""))
+                    if not tid or dt is None:
+                        continue
+                    prev = by_id.get(tid)
+                    if prev is None or dt >= prev[1]:
+                        by_id[tid] = (name, dt)
+        except OSError:
+            by_id = {}
+
+        year_sessions = 0
+        months: Counter[str] = Counter()
+        late_night = 0
+        per_month_titles: dict[str, list[str]] = {}
+
+        for _tid, (name, dt) in sorted(by_id.items(), key=lambda item: item[1][1]):
+            if dt.year != year:
+                continue
+            low = name.lower()
+            # 剔除 Codex 自动生成的 Guardian review 系统子会话，避免污染用户会话计数
+            if low == "guardian review" or low.startswith("guardian review "):
+                continue
+            year_sessions += 1
+            ym = dt.strftime("%Y-%m")
+            months[ym] += 1
+            if dt.hour >= 23 or dt.hour < 5:
+                late_night += 1
+            if name:
+                clean = " ".join(name.split())[:90]
+                bucket = per_month_titles.setdefault(ym, [])
+                if len(bucket) < 4:
+                    bucket.append(clean)
+
+        if year_sessions > 0:
+            sample_titles: list[str] = []
+            for ym in sorted(per_month_titles.keys()):
+                for title in per_month_titles[ym]:
+                    if len(sample_titles) >= 16:
+                        break
+                    sample_titles.append(f"[{ym}] {title}")
+            return {
+                "detected": True,
+                "source": "session_index",
+                "year_sessions": year_sessions,
+                "active_months": dict(sorted(months.items())),
+                "late_night_sessions": late_night,
+                "late_night_ratio": round(late_night / year_sessions, 2),
+                "sample_titles": sample_titles,
+            }
+
+    # 兜底：若无 session_index.jsonl，则合并扫描 sessions/ 与 archived_sessions/
+    scan_dirs = [d for d in (codex_dir / "sessions", codex_dir / "archived_sessions") if d.exists()]
+    if not scan_dirs:
         return {"detected": False}
 
     year_sessions = 0
-    months: Counter[str] = Counter()
+    months = Counter()
     late_night = 0
 
-    for sf in base.rglob("*.jsonl"):
-        try:
-            mtime = datetime.fromtimestamp(sf.stat().st_mtime)
-        except OSError:
-            continue
-        if mtime.year != year:
-            continue
-        year_sessions += 1
-        months[mtime.strftime("%Y-%m")] += 1
-        if mtime.hour >= 23 or mtime.hour < 5:
-            late_night += 1
+    for base in scan_dirs:
+        for sf in base.rglob("*.jsonl"):
+            try:
+                mtime = datetime.fromtimestamp(sf.stat().st_mtime)
+            except OSError:
+                continue
+            if mtime.year != year:
+                continue
+            year_sessions += 1
+            months[mtime.strftime("%Y-%m")] += 1
+            if mtime.hour >= 23 or mtime.hour < 5:
+                late_night += 1
 
     return {
         "detected": year_sessions > 0,
+        "source": "sessions_dir",
         "year_sessions": year_sessions,
         "active_months": dict(sorted(months.items())),
         "late_night_sessions": late_night,
@@ -454,14 +560,13 @@ def scan_antigravity_brain(year: int) -> dict[str, Any]:
         months[ym] += 1
         if mtime.hour >= 23 or mtime.hour < 5:
             late_night += 1
-        bucket = per_month_dirs.setdefault(ym, [])
-        if len(bucket) < 3:
-            bucket.append(d)
+        per_month_dirs.setdefault(ym, []).append(d)
 
     artifact_titles: list[str] = []
     for ym in sorted(per_month_dirs.keys()):
+        month_hits = 0
         for d in per_month_dirs[ym]:
-            if len(artifact_titles) >= 12:
+            if len(artifact_titles) >= 12 or month_hits >= 4:
                 break
             try:
                 for md in sorted(d.glob("*.md"))[:2]:
@@ -470,6 +575,7 @@ def scan_antigravity_brain(year: int) -> dict[str, Any]:
                         title = first_line[0].lstrip("# ").strip()[:80]
                         if title:
                             artifact_titles.append(f"[{ym}] {title}")
+                            month_hits += 1
                             break
             except OSError:
                 continue
@@ -735,11 +841,17 @@ def main() -> int:
 
     repos = discover_git_repos(roots)
     # 若在空目录或孤立沙盒（如 Codex 工作区）下默认父目录仓库极少，自动补扫常见代码目录去重合并
-    if len(repos) < 2 and not args.current_only and not args.roots:
-        extra_roots = [r for r in get_common_code_roots() if r not in roots]
-        if extra_roots:
-            roots = roots + extra_roots
-            repos = discover_git_repos(roots)
+    if not args.current_only and not args.roots:
+        if len(repos) < 2:
+            extra_roots = [r for r in get_common_code_roots() if r not in roots]
+            if extra_roots:
+                roots = roots + extra_roots
+                repos = discover_git_repos(roots)
+        seen_repos = set(repos)
+        for hr in discover_home_top_level_repos():
+            if hr not in seen_repos:
+                seen_repos.add(hr)
+                repos.append(hr)
 
     repo_reports: list[dict[str, Any]] = []
     for repo in repos:

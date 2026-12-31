@@ -190,8 +190,8 @@ PERSONAS: dict[str, dict[str, str]] = {
 DEFAULT_AXIS_PILLS: dict[str, str] = {
     "H": "自己写得多",
     "A": "交给 AI 干",
-    "K": "高杠杆放大",
-    "L": "反复拉扯",
+    "K": "少喂多拿",
+    "L": "多喂少拿",
     "R": "死磕打磨",
     "P": "够用就行",
     "B": "脉冲爆发",
@@ -199,8 +199,8 @@ DEFAULT_AXIS_PILLS: dict[str, str] = {
 }
 
 AXES_META = [
-    ("HA", "01 · 协作主导权", "H", "自己操刀", "A", "交给 AI"),
-    ("KL", "02 · 协作杠杆率", "K", "高杠杆", "L", "低杠杆拉扯"),
+    ("HA", "01 · 协作主导权", "H", "自己写得多", "A", "交给 AI 写"),
+    ("KL", "02 · 投喂杠杆形态", "K", "少喂多拿", "L", "多喂少拿"),
     ("RP", "03 · 验收较真度", "R", "死磕打磨", "P", "够用就行"),
     ("BS", "04 · 年度节奏", "B", "脉冲爆发", "S", "稳定长跑"),
 ]
@@ -242,15 +242,28 @@ def render_paragraphs(text: str) -> str:
     return "".join(f"<p>{render_inline_md(p)}</p>" for p in parts)
 
 
-def render_axes_html(axes_data: dict[str, Any], raw_code: str) -> str:
+def align_axis_pct(raw_pct: int, is_left: bool) -> int:
+    """代码级防穿帮兜底：确保每条光谱百分比与 persona_code 对应字母方向 100% 严格一致。"""
+    pct = max(5, min(95, int(raw_pct)))
+    if is_left and pct < 51:
+        return max(51, 100 - pct)
+    if (not is_left) and pct > 49:
+        return min(49, 100 - pct)
+    return pct
+
+
+def render_axes_html(axes_data: dict[str, Any], code: str, human_pct: int) -> str:
     blocks: list[str] = []
     for idx, (key, title, left_ch, left_label, right_ch, right_label) in enumerate(AXES_META):
         item = axes_data.get(key) if isinstance(axes_data.get(key), dict) else {}
-        chosen = raw_code[idx] if idx < len(raw_code) else left_ch
-        default_left_pct = 68 if chosen == left_ch else 32
-        left_pct = max(5, min(95, int(item.get("left_pct", default_left_pct))))
+        chosen = code[idx] if idx < len(code) else left_ch
+        is_left_winner = chosen == left_ch
+        if key == "HA":
+            left_pct = human_pct
+        else:
+            default_left_pct = 68 if is_left_winner else 32
+            left_pct = align_axis_pct(item.get("left_pct", default_left_pct), is_left_winner)
         right_pct = 100 - left_pct
-        is_left_winner = left_pct >= 50
         note = str(item.get("analysis") or item.get("note") or "").strip()
 
         blocks.append(f"""
@@ -385,9 +398,13 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
     persona = PERSONAS[code]
 
     raw_code = str(payload.get("raw_code") or code).upper().strip()
+    if raw_code not in PERSONAS:
+        raw_code = code
     year = esc(payload.get("year", date.today().year))
     date_label = esc(payload.get("date_label") or f"{year}-12-31")
-    human_pct = max(5, min(95, int(payload.get("human_pct", 62))))
+    # 代码级强绑定：Human% 与第一轴 H/A 100% 一致，杜绝“78% 含人量却是 AKRB”穿帮
+    raw_human = int(payload.get("human_pct", 62 if code[0] == "H" else 38))
+    human_pct = align_axis_pct(raw_human, code[0] == "H")
     ai_pct = 100 - human_pct
 
     summary = str(
@@ -457,7 +474,7 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
             fun_facts_html = f'<div class="fun-strip">{"".join(ff_items)}</div>'
 
     axes_data = payload.get("axes") if isinstance(payload.get("axes"), dict) else {}
-    axes_html = render_axes_html(axes_data, raw_code)
+    axes_html = render_axes_html(axes_data, code, human_pct)
     thinking_html = render_thinking_html(payload)
     letter_html = render_letter_body_html(payload)
 

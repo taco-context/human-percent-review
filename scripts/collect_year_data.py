@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sqlite3
@@ -63,6 +64,16 @@ PHRASE_CANDIDATES = [
     "为什么", "报错", "兜底", "太像", "直接", "整理", "精简", "别", "先看",
     "fix", "refactor", "revert", "wip", "hotfix", "bug", "debug", "cleanup",
 ]
+
+TOOL_DISPLAY_NAMES = {
+    "antigravity": "Antigravity",
+    "codex": "Codex",
+    "claude_code": "Claude Code",
+    "cursor": "Cursor",
+    "windsurf": "Windsurf",
+    "cline_or_roo": "Cline / Roo",
+    "opencode": "OpenCode",
+}
 
 
 def get_app_data_roots() -> list[Path]:
@@ -259,6 +270,9 @@ def analyze_git_repo(repo: Path, year: int) -> dict[str, Any] | None:
         "potentially_abandoned": potentially_abandoned,
         "sample_messages": sample_messages,
         "_all_messages": all_messages,
+        "_months": dict(months),
+        "_late_night": late_night,
+        "_fix_commits": fix_commits,
     }
 
 
@@ -824,11 +838,147 @@ def extract_top_phrases(repo_reports: list[dict[str, Any]], ai_tools: dict[str, 
     return [{"phrase": p, "hits": c} for p, c in counts.most_common(6) if c >= 2]
 
 
+def build_axis_signals(
+    repo_reports: list[dict[str, Any]],
+    ai_tools: dict[str, dict[str, Any]],
+    folder_fallback: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """程序化计算 R/P 与 B/S 的客观参考基准，减少模型心算偏差与跨 Agent 漂移。"""
+    total_commits = sum(int(r.get("commits") or 0) for r in repo_reports)
+    total_fix = sum(int(r.get("_fix_commits") or 0) for r in repo_reports)
+    weighted_fix_ratio = round(total_fix / total_commits, 2) if total_commits > 0 else None
+
+    if weighted_fix_ratio is None:
+        rp_signal = "need_context"
+    elif weighted_fix_ratio >= 0.30:
+        rp_signal = "R"
+    elif weighted_fix_ratio <= 0.22:
+        rp_signal = "P"
+    else:
+        rp_signal = "borderline"
+
+    # 综合深夜占比（Git 提交 + AI 会话；无 Git 时合并非 Git 文件夹活跃度）
+    night_num = sum(int(r.get("_late_night") or 0) for r in repo_reports)
+    night_den = total_commits
+    for info in ai_tools.values():
+        if isinstance(info, dict) and info.get("detected"):
+            night_num += int(info.get("late_night_sessions") or 0)
+            night_den += int(info.get("year_sessions") or 0)
+    if total_commits == 0 and isinstance(folder_fallback, dict):
+        for f in folder_fallback.get("top_folders") or []:
+            cnt = int(f.get("modified_files") or 0)
+            night_num += int(round(cnt * float(f.get("late_night_ratio") or 0.0)))
+            night_den += cnt
+    overall_late_night_ratio = round(night_num / night_den, 2) if night_den > 0 else 0.0
+
+    # 聚合活跃月份波动系数 CV（仅看 >0 的活跃月份，防“年底才装某工具”误判）
+    monthly_totals: Counter[str] = Counter()
+    for r in repo_reports:
+        for ym, c in (r.get("_months") or {}).items():
+            monthly_totals[ym] += int(c)
+    for info in ai_tools.values():
+        if isinstance(info, dict) and info.get("detected"):
+            for ym, c in (info.get("active_months") or {}).items():
+                monthly_totals[ym] += int(c)
+
+    active_vals = [v for v in monthly_totals.values() if v > 0]
+    active_month_count = len(active_vals)
+    active_month_cv = 0.0
+    if active_month_count >= 2:
+        mean = sum(active_vals) / active_month_count
+        if mean > 0:
+            var = sum((v - mean) ** 2 for v in active_vals) / active_month_count
+            active_month_cv = round(math.sqrt(var) / mean, 2)
+
+    if overall_late_night_ratio >= 0.30 or (active_month_count >= 3 and active_month_cv >= 0.85):
+        bs_signal = "B"
+    elif overall_late_night_ratio < 0.25 and active_month_count >= 3 and active_month_cv < 0.65:
+        bs_signal = "S"
+    else:
+        bs_signal = "borderline"
+
+    return {
+        "weighted_fix_ratio": weighted_fix_ratio,
+        "rp_signal": rp_signal,
+        "overall_late_night_ratio": overall_late_night_ratio,
+        "active_month_count": active_month_count,
+        "active_month_cv": active_month_cv,
+        "bs_signal": bs_signal,
+    }
+
+
+def build_report_defaults(
+    clean_repos: list[dict[str, Any]],
+    total_commits: int,
+    loyalty: dict[str, Any],
+    top_phrases: list[dict[str, Any]],
+    axis_signals: dict[str, Any],
+    folder_fallback: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """程序化预生成 100% 精准的 stats / fun_facts / third_metric，render_report.py 可直接消费。"""
+    total_sessions = int(loyalty.get("total_sessions") or 0)
+    night_pct = int(round(float(axis_signals.get("overall_late_night_ratio") or 0.0) * 100))
+
+    stats: list[dict[str, str]] = []
+    third_metric: dict[str, str] | None = None
+
+    if len(clean_repos) > 0:
+        stats.append({"label": "活跃项目", "value": f"{len(clean_repos)} 个"})
+        stats.append({"label": "年度提交", "value": f"{total_commits} 次"})
+        stats.append({"label": "深夜占比", "value": f"{night_pct}%"})
+        if total_sessions > 0:
+            stats.append({"label": "AI 会话", "value": f"{total_sessions} 场"})
+        third_metric = {"label": "年度提交", "value": f"{total_commits} 次"}
+    elif isinstance(folder_fallback, dict) and int(folder_fallback.get("active_folders_count") or 0) > 0:
+        f_cnt = int(folder_fallback.get("active_folders_count") or 0)
+        m_cnt = int(folder_fallback.get("total_modified_files") or 0)
+        stats.append({"label": "活跃目录", "value": f"{f_cnt} 个"})
+        stats.append({"label": "修改文件", "value": f"{m_cnt} 个"})
+        stats.append({"label": "深夜占比", "value": f"{night_pct}%"})
+        if total_sessions > 0:
+            stats.append({"label": "AI 会话", "value": f"{total_sessions} 场"})
+        third_metric = {"label": "AI 会话", "value": f"{total_sessions} 场"} if total_sessions > 0 else {"label": "修改文件", "value": f"{m_cnt} 个"}
+    elif total_sessions > 0:
+        stats.append({"label": "AI 工具", "value": f"{int(loyalty.get('tools_used_count') or 1)} 款"})
+        stats.append({"label": "AI 会话", "value": f"{total_sessions} 场"})
+        stats.append({"label": "活跃月份", "value": f"{int(axis_signals.get('active_month_count') or 1)} 个月"})
+        stats.append({"label": "深夜占比", "value": f"{night_pct}%"})
+        third_metric = {"label": "AI 会话", "value": f"{total_sessions} 场"}
+
+    fun_facts: list[dict[str, str]] = []
+    tools_cnt = int(loyalty.get("tools_used_count") or 0)
+    main_tool = str(loyalty.get("main_tool") or "")
+    if tools_cnt >= 2 and main_tool:
+        main_label = TOOL_DISPLAY_NAMES.get(main_tool, main_tool)
+        main_pct = loyalty.get("main_tool_share_pct", 0)
+        night_tool = str(loyalty.get("night_owl_tool") or "")
+        night_ratio_pct = int(round(float(loyalty.get("night_owl_ratio") or 0.0) * 100))
+        if night_tool and night_tool != main_tool and night_ratio_pct > 0:
+            night_label = TOOL_DISPLAY_NAMES.get(night_tool, night_tool)
+            val = f"正宫 **{main_label}**（{main_pct}%）· 深夜最常找 **{night_label}**（深夜占比 {night_ratio_pct}%）"
+        else:
+            val = f"正宫 **{main_label}**（{main_pct}%）· {loyalty.get('loyalty_verdict', '')}"
+        fun_facts.append({"label": "年度正宫 vs 深夜备胎", "value": val})
+
+    if top_phrases:
+        words = [str(item["phrase"]) for item in top_phrases[:3] if item.get("phrase")]
+        if words:
+            joined = "".join(f"「{w}」" for w in words)
+            fun_facts.append({"label": "高频驯化口头禅", "value": f"{joined}——今年反复用来指挥 AI 的高频词"})
+
+    return {
+        "stats": stats[:4],
+        "fun_facts": fun_facts[:2],
+        "third_metric": third_metric,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="采集 2026 年度跨项目与多本地 AI Agent 轻量协作数据")
     parser.add_argument("--year", type=int, default=2026, help="复盘年份（默认 2026）")
     parser.add_argument("--roots", nargs="*", help="指定扫描的项目根目录列表")
     parser.add_argument("--current-only", action="store_true", help="仅扫描当前工作目录")
+    parser.add_argument("--out", default=None, help="可选：同时将采集结果 JSON 保存到文件供 render_report.py --collected 直接读取")
     args = parser.parse_args()
 
     cwd = Path.cwd().resolve()
@@ -875,9 +1025,13 @@ def main() -> int:
     top_phrases = extract_top_phrases(repo_reports, detected_ai_tools)
 
     # 移除内部临时字段，保持输出干净
-    clean_repos = [{k: v for k, v in r.items() if k != "_all_messages"} for r in repo_reports]
+    clean_repos = [{k: v for k, v in r.items() if not k.startswith("_")} for r in repo_reports]
     total_commits = sum(r["commits"] for r in clean_repos)
     abandoned = [r["name"] for r in clean_repos if r["potentially_abandoned"]]
+    loyalty = build_loyalty_summary(detected_ai_tools)
+    folder_fallback = scan_non_git_folders(roots, args.year) if len(clean_repos) == 0 else None
+    axis_signals = build_axis_signals(repo_reports, detected_ai_tools, folder_fallback)
+    report_defaults = build_report_defaults(clean_repos, total_commits, loyalty, top_phrases, axis_signals, folder_fallback)
 
     result: dict[str, Any] = {
         "year": args.year,
@@ -889,15 +1043,23 @@ def main() -> int:
             "potentially_abandoned_repos": abandoned[:10],
             "top_repos": clean_repos[:12],
         },
-        "ai_loyalty_summary": build_loyalty_summary(detected_ai_tools),
+        "ai_loyalty_summary": loyalty,
+        "axis_signals": axis_signals,
+        "report_defaults": report_defaults,
         "top_phrases": top_phrases,
         "ai_tools": detected_ai_tools,
     }
 
-    if len(clean_repos) == 0:
-        result["folder_fallback_summary"] = scan_non_git_folders(roots, args.year)
+    if folder_fallback is not None:
+        result["folder_fallback_summary"] = folder_fallback
 
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    out_json = json.dumps(result, ensure_ascii=False, indent=2)
+    if args.out:
+        out_path = Path(args.out).expanduser().resolve()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(out_json + "\n", encoding="utf-8")
+
+    print(out_json)
     return 0
 
 

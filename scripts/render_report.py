@@ -1478,30 +1478,136 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
 """
 
 
+FORBIDDEN_LETTER_PATTERNS = (
+    "这份画像有多准",
+    "数据口径说明",
+    "统计口径说明",
+    "置信度免责声明",
+    "置信度说明",
+    "方法论免责",
+)
+
+EMOJI_RE = re.compile(
+    "["
+    "\U0001F300-\U0001FAFF"
+    "\U00002600-\U000027BF"
+    "]",
+    flags=re.UNICODE,
+)
+
+
+def estimate_thinking_seconds(body: str) -> int:
+    """根据思维链正文长度确定性估算自然思考秒数（18-96 秒），告别千篇一律的 42 秒。"""
+    n = len(re.sub(r"\s+", "", body or ""))
+    return max(18, min(96, 16 + n // 18))
+
+
+def apply_collected_defaults(payload: dict[str, Any], collected: dict[str, Any]) -> None:
+    """将 collect_year_data.py 算好的确定性数据自动注入 payload，模型无需手抄易错字段。"""
+    if not payload.get("year") and collected.get("year"):
+        payload["year"] = str(collected["year"])
+
+    defaults = collected.get("report_defaults")
+    if not isinstance(defaults, dict):
+        return
+
+    if not payload.get("stats") and isinstance(defaults.get("stats"), list) and defaults["stats"]:
+        payload["stats"] = defaults["stats"]
+
+    if not payload.get("fun_facts") and isinstance(defaults.get("fun_facts"), list) and defaults["fun_facts"]:
+        payload["fun_facts"] = defaults["fun_facts"]
+
+    if not payload.get("metrics") and isinstance(defaults.get("third_metric"), dict):
+        tm = defaults["third_metric"]
+        if tm.get("label") and tm.get("value"):
+            code = str(payload.get("persona_code", "HLPS")).upper().strip()
+            if code not in PERSONAS:
+                code = "HLPS"
+            default_human = 62 if code[0] == "H" else 38
+            human_pct = align_axis_pct(payload.get("human_pct", default_human), code[0] == "H", default_human)
+            payload["metrics"] = [
+                {"label": "年度含人量", "value": f"{human_pct}%"},
+                {"label": "年度代号", "value": PERSONAS[code]["alias"]},
+                {"label": str(tm["label"]), "value": str(tm["value"])},
+            ]
+
+
+def validate_quality(thinking_body: str | None, letter_body: str | None) -> list[str]:
+    """程序化质量闸门：拦截偷懒缩水、0 表情白纸、以及擅自夹带免责声明章节。"""
+    errors: list[str] = []
+    if thinking_body is not None:
+        compact_t = re.sub(r"\s+", "", thinking_body)
+        if len(compact_t) < 300:
+            errors.append(
+                f"thinking.md 篇幅过短（当前仅 {len(compact_t)} 字，至少需要 300 字以上 / 5-8 段），请充分展开 ENTP 毒舌吐槽后再重新渲染。"
+            )
+        emoji_hits = len(EMOJI_RE.findall(thinking_body))
+        if emoji_hits < 2:
+            errors.append(
+                f"thinking.md 情绪 Emoji 不足（当前仅 {emoji_hits} 个，至少需要 2 个以上，建议 4-6 个如 🙄😠🤡🫠😤🙃😅），请补充活人吐槽表情后再重新渲染。"
+            )
+
+    if letter_body is not None:
+        compact_l = re.sub(r"\s+", "", letter_body)
+        if len(compact_l) < 800:
+            errors.append(
+                f"letter.md 深度不足（当前仅 {len(compact_l)} 字，至少需要 800 字以上、建议 ≥1200 字），请围绕年度全景主线充分展开剖析后再重新渲染。"
+            )
+        for bad in FORBIDDEN_LETTER_PATTERNS:
+            if bad in letter_body:
+                errors.append(
+                    f"letter.md 中检测到禁止出现的审计/免责声明表述「{bad}」，请删除该免责段以保持年终信沉浸感。"
+                )
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成 Human% 2026 年度网页报告（含思维链彩蛋与 3:4 分享卡）")
     parser.add_argument("--json", required=True, help="元数据 JSON 字符串或 JSON 文件路径")
+    parser.add_argument("--collected", default=None, help="可选：collect_year_data.py --out 生成的采集 JSON 路径，自动注入 stats/fun_facts/metrics")
     parser.add_argument("--thinking-file", default=None, help="可选：独立编写的思维链毒舌吐槽 Markdown/文本文件路径")
     parser.add_argument("--letter-file", default=None, help="可选：独立编写的深度年终复盘信 Markdown/文本文件路径")
-    parser.add_argument("--thinking-seconds", type=int, default=None, help="可选：覆盖思维链显示的思考秒数")
+    parser.add_argument("--thinking-seconds", type=int, default=None, help="可选：覆盖思维链显示的思考秒数（不传则按篇幅自动估算）")
     parser.add_argument("--output", default="human-percent-2026-report.html", help="输出 HTML 路径")
     parser.add_argument("--assets-dir", default=None, help="可选角色插画目录（默认自动寻找）")
+    parser.add_argument("--skip-quality-check", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     raw = args.json.strip()
     payload = json.loads(raw) if raw.startswith("{") else json.loads(Path(raw).read_text(encoding="utf-8-sig"))
 
+    if args.collected:
+        collected_data = json.loads(Path(args.collected).read_text(encoding="utf-8-sig"))
+        if isinstance(collected_data, dict):
+            apply_collected_defaults(payload, collected_data)
+
+    t_body_check: str | None = None
     if args.thinking_file:
         t_body = Path(args.thinking_file).read_text(encoding="utf-8-sig").strip()
+        t_body_check = t_body
         if t_body:
             existing = payload.get("thinking")
-            seconds = args.thinking_seconds or (existing.get("seconds") if isinstance(existing, dict) else 42) or 42
+            seconds = (
+                args.thinking_seconds
+                or (existing.get("seconds") if isinstance(existing, dict) and existing.get("seconds") else None)
+                or estimate_thinking_seconds(t_body)
+            )
             payload["thinking"] = {"seconds": seconds, "body": t_body}
 
+    l_body_check: str | None = None
     if args.letter_file:
         l_body = Path(args.letter_file).read_text(encoding="utf-8-sig").strip()
+        l_body_check = l_body
         if l_body:
             payload["letter"] = l_body
+
+    if not args.skip_quality_check and (t_body_check is not None or l_body_check is not None):
+        q_errors = validate_quality(t_body_check, l_body_check)
+        if q_errors:
+            print("质量闸门未通过，请按以下提示修正后重新运行：", file=sys.stderr)
+            for err in q_errors:
+                print(f"- {err}", file=sys.stderr)
+            return 2
 
     out_path = Path(args.output).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)

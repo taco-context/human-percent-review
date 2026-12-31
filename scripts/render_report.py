@@ -375,20 +375,24 @@ def render_letter_body_html(payload: dict[str, Any]) -> str:
 
 
 def render_thinking_html(payload: dict[str, Any]) -> str:
-    """将隐藏的毒舌心里话伪装成 AI 对话框顶部的『已深度思考』折叠思维链。"""
+    """将隐藏的毒舌心里话伪装成 AI 对话框顶部的『已深度思考』折叠思维链（锁死标题防模型剧透）。"""
     thinking = payload.get("thinking") or payload.get("easter_egg")
     if isinstance(thinking, str):
         body = thinking.strip()
-        label = "已深度思考（用时 42 秒）"
+        seconds = 42
     elif isinstance(thinking, dict):
         body = str(thinking.get("body") or "").strip()
-        seconds = thinking.get("seconds") or 42
-        label = str(thinking.get("label") or f"已深度思考（用时 {seconds} 秒）")
+        raw_sec = thinking.get("seconds")
+        seconds = parse_int_pct(raw_sec, 42) if raw_sec is not None else 42
+        seconds = max(8, min(180, seconds))
     else:
         return ""
 
     if not body:
         return ""
+
+    # 强制锁死为『已深度思考（用时 XX 秒）』，忽略外部传入的 label，防止模型剧透成“吐槽彩蛋”
+    label = f"已深度思考（用时 {seconds} 秒）"
 
     return f"""
     <div class="thinking-box" id="thinking-box">

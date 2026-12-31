@@ -81,15 +81,9 @@ def get_app_data_roots() -> list[Path]:
     return [r for r in roots if r.exists() and r.is_dir()]
 
 
-def get_default_scan_roots(cwd: Path) -> list[Path]:
-    """智能决定默认扫描目录：优先当前项目父目录；若父目录为 HOME 则自动探测常见代码目录。"""
+def get_common_code_roots() -> list[Path]:
     home = Path.home().resolve()
-    parent = cwd.parent
-    if parent != home and parent != cwd:
-        return [parent]
-
     candidates = [
-        cwd,
         home / "Desktop" / "Code",
         home / "Code",
         home / "code",
@@ -98,6 +92,7 @@ def get_default_scan_roots(cwd: Path) -> list[Path]:
         home / "workspace",
         home / "dev",
         home / "Documents" / "Code",
+        home / "Desktop",
     ]
     roots: list[Path] = []
     seen: set[Path] = set()
@@ -107,7 +102,25 @@ def get_default_scan_roots(cwd: Path) -> list[Path]:
             if rp not in seen:
                 seen.add(rp)
                 roots.append(rp)
-    return roots or [cwd]
+    return roots
+
+
+def get_default_scan_roots(cwd: Path) -> list[Path]:
+    """智能决定默认扫描目录：优先当前项目父目录；若父目录为 HOME 则自动探测常见代码目录。"""
+    home = Path.home().resolve()
+    parent = cwd.parent
+    if parent != home and parent != cwd:
+        return [parent]
+
+    roots = [cwd] + get_common_code_roots()
+    seen: set[Path] = set()
+    dedup: list[Path] = []
+    for p in roots:
+        rp = p.resolve()
+        if rp not in seen:
+            seen.add(rp)
+            dedup.append(rp)
+    return dedup or [cwd]
 
 
 def discover_git_repos(roots: list[Path], max_depth: int = 3, limit: int = 50) -> list[Path]:
@@ -721,6 +734,13 @@ def main() -> int:
         roots = get_default_scan_roots(cwd)
 
     repos = discover_git_repos(roots)
+    # 若在空工作目录（如 Codex 临时工作区）下默认父目录未发现任何仓库，自动扩大扫描常见代码目录
+    if not repos and not args.current_only and not args.roots:
+        extra_roots = [r for r in get_common_code_roots() if r not in roots]
+        if extra_roots:
+            roots = roots + extra_roots
+            repos = discover_git_repos(roots)
+
     repo_reports: list[dict[str, Any]] = []
     for repo in repos:
         info = analyze_git_repo(repo, args.year)

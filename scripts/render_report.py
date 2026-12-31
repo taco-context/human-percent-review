@@ -35,6 +35,26 @@ PERSONAS: dict[str, dict[str, str]] = {
         "star": "#6D28D9",
         "quote": "看完 AI 的回答，你突然恢复了自主意识。",
     },
+    "HKRS": {
+        "alias": "TOOL",
+        "name": "人力「资源」",
+        "family": "HK",
+        "accent": "#5B21B6",
+        "canvas": "#F5F2FC",
+        "pill_bg": "#ECE6FA",
+        "star": "#6D28D9",
+        "quote": "你调用了它的算力，它调用了你。",
+    },
+    "HKPB": {
+        "alias": "SEEN",
+        "name": "已读不回用户",
+        "family": "HK",
+        "accent": "#5B21B6",
+        "canvas": "#F5F2FC",
+        "pill_bg": "#ECE6FA",
+        "star": "#6D28D9",
+        "quote": "你说得对，但我有自己的想法。",
+    },
     "HKPS": {
         "alias": "OKOK",
         "name": "实习生",
@@ -54,6 +74,16 @@ PERSONAS: dict[str, dict[str, str]] = {
         "pill_bg": "#E9F2EC",
         "star": "#2A6F42",
         "quote": "你好不容易把工作推给了 AI，工作又滚了回来。",
+    },
+    "HLRS": {
+        "alias": "HUMA-N",
+        "name": "人工智能的人工部分",
+        "family": "HL",
+        "accent": "#236139",
+        "canvas": "#F3F7F4",
+        "pill_bg": "#E9F2EC",
+        "star": "#2A6F42",
+        "quote": "目前尚不清楚谁在辅助谁。",
     },
     "HLPB": {
         "alias": "IQUP",
@@ -85,6 +115,16 @@ PERSONAS: dict[str, dict[str, str]] = {
         "star": "#0E7490",
         "quote": "官不大，意见不少。",
     },
+    "AKRS": {
+        "alias": "MARK",
+        "name": "人类水印",
+        "family": "AK",
+        "accent": "#0E647B",
+        "canvas": "#F0F8FA",
+        "pill_bg": "#E3F2F6",
+        "star": "#0E7490",
+        "quote": "主要作用是证明这份东西确实经过人手。",
+    },
     "AKPB": {
         "alias": "EZPZ",
         "name": "一句话的事",
@@ -95,6 +135,16 @@ PERSONAS: dict[str, dict[str, str]] = {
         "star": "#0E7490",
         "quote": "别人说「一句话的事」是客套，你是实话。",
     },
+    "AKPS": {
+        "alias": "CVVV",
+        "name": "草履虫",
+        "family": "AK",
+        "accent": "#0E647B",
+        "canvas": "#F0F8FA",
+        "pill_bg": "#E3F2F6",
+        "star": "#0E7490",
+        "quote": "接收刺激，作出反应。",
+    },
     "ALRB": {
         "alias": "FIX-R",
         "name": "女娲",
@@ -104,6 +154,26 @@ PERSONAS: dict[str, dict[str, str]] = {
         "pill_bg": "#F6ECD7",
         "star": "#B45309",
         "quote": "AI 负责捅破天，你负责补天。",
+    },
+    "ALRS": {
+        "alias": "BABA",
+        "name": "模型它爹",
+        "family": "AL",
+        "accent": "#9A4A0B",
+        "canvas": "#FCF8EE",
+        "pill_bg": "#F6ECD7",
+        "star": "#B45309",
+        "quote": "别人望子成龙，你望机成龙。",
+    },
+    "ALPB": {
+        "alias": "3QAI",
+        "name": "谢谢 AI",
+        "family": "AL",
+        "accent": "#9A4A0B",
+        "canvas": "#FCF8EE",
+        "pill_bg": "#F6ECD7",
+        "star": "#B45309",
+        "quote": "以上内容由 AI 完成，本人负责感谢。",
     },
     "ALPS": {
         "alias": "USBC",
@@ -137,18 +207,20 @@ AXES_META = [
 
 
 def resolve_persona_image(code: str, assets_dir: str | None = None) -> str:
-    """优先内联本地官方 webp，彻底离线可用。"""
-    candidates: list[Path] = []
+    """优先内联本地官方 webp/png，彻底离线可用。"""
+    base_dirs: list[Path] = []
     if assets_dir:
-        candidates.append(Path(assets_dir).expanduser().resolve() / f"{code}.webp")
-    candidates.extend([
-        Path(__file__).resolve().parent.parent / "assets" / f"{code}.webp",
-        Path(__file__).resolve().parents[4] / "website" / "public" / "images" / "human-percent" / f"{code}.webp",
+        base_dirs.append(Path(assets_dir).expanduser().resolve())
+    base_dirs.extend([
+        Path(__file__).resolve().parent.parent / "assets",
+        Path(__file__).resolve().parents[4] / "website" / "public" / "images" / "human-percent",
     ])
-    for path in candidates:
-        if path.is_file():
-            b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-            return f"data:image/webp;base64,{b64}"
+    for d in base_dirs:
+        for ext, mime in ((".webp", "image/webp"), (".png", "image/png")):
+            path = d / f"{code}{ext}"
+            if path.is_file():
+                b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+                return f"data:{mime};base64,{b64}"
     return ""
 
 

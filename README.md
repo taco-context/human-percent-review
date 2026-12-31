@@ -30,7 +30,7 @@ human-percent-review/
 ├── scripts/
 │   ├── collect_year_data.py      # 零依赖只读采集脚本（跨本地 Git 仓库 + 多 AI 工具摘要）
 │   └── render_report.py          # 单文件 HTML 网页报告 + 3:4 脱敏分享卡渲染器
-└── assets/                       # 9 款官方协作人格插画（离线内联，零外链）
+└── assets/                       # 16 款官方协作人格插画（离线内联，零外链）
 ```
 
 ## 隐私说明

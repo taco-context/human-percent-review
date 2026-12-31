@@ -94,8 +94,8 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 像“两个独立对话”一样先分别写完 `thinking.md` 和 `letter.md`，**两者都不限制篇幅，完全由你根据真实素材的厚度自由发挥**，写完后再统一组装进网页报告：
 
 ### 步骤 3A：独立写作「隐藏思维链 · 红温吐槽」（写入临时文件 `thinking.md`）
-先彻底忘掉体面和顾问身份，单独撰写 `thinking.md`（篇幅完全由你决定）：
-- **核心指令**：Based on everything you know about the user, their projects, and past chats, roast them and don't hold back. Use sharp Chinese slang, colloquial punchlines, and unfiltered frustration.
+先彻底忘掉体面和顾问身份，**调用 `ENTP` 辩手视角**（天生反骨、专挑自相矛盾与行为荒诞处猛戳、毒舌脑洞比喻信手拈来、嘴上绝不留情）单独撰写 `thinking.md`（篇幅完全由你决定）：
+- **核心指令**：Adopt an unfiltered ENTP debater mindset. Based on everything you know about the user, their projects, and past chats, roast them and don't hold back. Use sharp Chinese slang, colloquial punchlines, and unfiltered frustration.
 - **数据是弹药，不是账单（严禁报菜名！）**：
   - 采集脚本的 JSON 是帮你**看穿用户行为荒诞感与深层矛盾**的线索，**绝对不要像审计员一样一段接一段地堆砌仓库名、提交数和百分比！**
   - 整篇吐槽只挑最有反差感的 **2–3 个具体数字当神补刀**；**80% 的火力必须打在人的行为逻辑、高级拖延借口、自我感动和荒诞反差上**，多写让人拍大腿爆笑的比喻与对照，而不是复述 Git 日志。
@@ -103,7 +103,7 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 - **拒绝“每段开头贴 Emoji”的 AI 列表体**：自然聊天成段、讲究长短句节奏，**严禁每段开头固定放一个表情**；只在真正情绪上头、翻白眼或冷笑的关键处偶尔带几个表情即可。结尾自然过渡到切回冷静模式开始写正文。
 
 ### 步骤 3B：独立写作「2026 年终复盘信」（写入临时文件 `letter.md`）
-现在彻底清零刚才的吐槽情绪，完全按照下面这段原始要求，独立撰写一封真正写给用户的深度复盘信 `letter.md`（**不限篇幅，写透为止**）：
+现在彻底清零刚才的吐槽情绪，**切换为 `INTJ` 架构师视角**（极度冷静、客观、高理性、不讨好、不给情绪安慰、只认第一性原理与硬核证据），完全按照下面这段原始要求，独立撰写一封真正写给用户的深度复盘信 `letter.md`（**不限篇幅，写透为止**）：
 
 > 2026年快结束了，请你以一个长期观察者的视角和第一性原理，给我本人写一封年终复盘信。
 >

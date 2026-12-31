@@ -1,0 +1,1079 @@
+#!/usr/bin/env python3
+"""
+Human% · 2026 年度 BYTI 网页报告生成器（纯标准库）
+
+设计结构：
+1. 首屏 Hero（对齐 Human% 官方网页档案）：纯白极简画布、顶栏、左侧超大称号 + 微斜英文徽章 + 金句 + 简介 +「预览分享卡」按钮、右侧大插画
+2. 紧凑四维协作画像（2x2 网格 + 单行含人量条，不到半屏一眼扫完）
+3. AI 对话框年终信：
+   - 顶部用户提问气泡
+   - AI 回复顶部默认折叠的「已深度思考（用时 XX 秒） ▾」思维链（彩蛋：点开是 AI 憋了一年的毒舌内心 OS！）
+   - 正文是 AI 切换回体面清醒模式写给你的完整年终复盘信
+4. 内置 Modal 弹窗：点击「预览分享卡」弹出固定 3:4 官方海报风脱敏小红书分享卡（不挂外部网址）
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import html
+import json
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+PERSONAS: dict[str, dict[str, str]] = {
+    "HKRB": {
+        "alias": "MINE",
+        "name": "我来吧",
+        "family": "HK",
+        "accent": "#5B21B6",
+        "canvas": "#F5F2FC",
+        "pill_bg": "#ECE6FA",
+        "star": "#6D28D9",
+        "quote": "看完 AI 的回答，你突然恢复了自主意识。",
+    },
+    "HKPS": {
+        "alias": "OKOK",
+        "name": "实习生",
+        "family": "HK",
+        "accent": "#5B21B6",
+        "canvas": "#F5F2FC",
+        "pill_bg": "#ECE6FA",
+        "star": "#6D28D9",
+        "quote": "好的，收到，我先学习一下。转正时间待定。",
+    },
+    "HLRB": {
+        "alias": "LOOP",
+        "name": "西西弗斯",
+        "family": "HL",
+        "accent": "#236139",
+        "canvas": "#F3F7F4",
+        "pill_bg": "#E9F2EC",
+        "star": "#2A6F42",
+        "quote": "你好不容易把工作推给了 AI，工作又滚了回来。",
+    },
+    "HLPB": {
+        "alias": "IQUP",
+        "name": "突然智人",
+        "family": "HL",
+        "accent": "#236139",
+        "canvas": "#F3F7F4",
+        "pill_bg": "#E9F2EC",
+        "star": "#2A6F42",
+        "quote": "刚才那一瞬间，人类完成了进化。",
+    },
+    "HLPS": {
+        "alias": "CARB-2B",
+        "name": "碳基小模型",
+        "family": "HL",
+        "accent": "#236139",
+        "canvas": "#F3F7F4",
+        "pill_bg": "#E9F2EC",
+        "star": "#2A6F42",
+        "quote": "参数不详，支持离线运行，主要能源为碳水化合物。",
+    },
+    "AKRB": {
+        "alias": "PUA!",
+        "name": "大语言模型的小领导",
+        "family": "AK",
+        "accent": "#0E647B",
+        "canvas": "#F0F8FA",
+        "pill_bg": "#E3F2F6",
+        "star": "#0E7490",
+        "quote": "官不大，意见不少。",
+    },
+    "AKPB": {
+        "alias": "EZPZ",
+        "name": "一句话的事",
+        "family": "AK",
+        "accent": "#0E647B",
+        "canvas": "#F0F8FA",
+        "pill_bg": "#E3F2F6",
+        "star": "#0E7490",
+        "quote": "别人说「一句话的事」是客套，你是实话。",
+    },
+    "ALRB": {
+        "alias": "FIX-R",
+        "name": "女娲",
+        "family": "AL",
+        "accent": "#9A4A0B",
+        "canvas": "#FCF8EE",
+        "pill_bg": "#F6ECD7",
+        "star": "#B45309",
+        "quote": "AI 负责捅破天，你负责补天。",
+    },
+    "ALPS": {
+        "alias": "USBC",
+        "name": "两脚转接头",
+        "family": "AL",
+        "accent": "#9A4A0B",
+        "canvas": "#FCF8EE",
+        "pill_bg": "#F6ECD7",
+        "star": "#B45309",
+        "quote": "一根有五险一金的数据线。",
+    },
+}
+
+DEFAULT_AXIS_PILLS: dict[str, str] = {
+    "H": "自己写得多",
+    "A": "交给 AI 干",
+    "K": "高杠杆放大",
+    "L": "反复拉扯",
+    "R": "死磕打磨",
+    "P": "够用就行",
+    "B": "脉冲爆发",
+    "S": "稳定输出",
+}
+
+AXES_META = [
+    ("HA", "01 · 协作主导权", "H", "自己操刀", "A", "交给 AI"),
+    ("KL", "02 · 协作杠杆率", "K", "高杠杆", "L", "低杠杆拉扯"),
+    ("RP", "03 · 验收较真度", "R", "死磕打磨", "P", "够用就行"),
+    ("BS", "04 · 年度节奏", "B", "脉冲爆发", "S", "稳定长跑"),
+]
+
+
+def resolve_persona_image(code: str, assets_dir: str | None = None) -> str:
+    """优先内联本地官方 webp，彻底离线可用。"""
+    candidates: list[Path] = []
+    if assets_dir:
+        candidates.append(Path(assets_dir).expanduser().resolve() / f"{code}.webp")
+    candidates.extend([
+        Path(__file__).resolve().parent.parent / "assets" / f"{code}.webp",
+        Path(__file__).resolve().parents[4] / "website" / "public" / "images" / "human-percent" / f"{code}.webp",
+    ])
+    for path in candidates:
+        if path.is_file():
+            b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+            return f"data:image/webp;base64,{b64}"
+    return ""
+
+
+def esc(value: Any) -> str:
+    return html.escape(str(value or ""), quote=True)
+
+
+def render_paragraphs(text: str) -> str:
+    parts = [p.strip() for p in str(text or "").split("\n") if p.strip()]
+    return "".join(f"<p>{esc(p)}</p>" for p in parts)
+
+
+def render_axes_html(axes_data: dict[str, Any], raw_code: str) -> str:
+    blocks: list[str] = []
+    for idx, (key, title, left_ch, left_label, right_ch, right_label) in enumerate(AXES_META):
+        item = axes_data.get(key) if isinstance(axes_data.get(key), dict) else {}
+        chosen = raw_code[idx] if idx < len(raw_code) else left_ch
+        default_left_pct = 68 if chosen == left_ch else 32
+        left_pct = max(5, min(95, int(item.get("left_pct", default_left_pct))))
+        right_pct = 100 - left_pct
+        is_left_winner = left_pct >= 50
+        note = str(item.get("analysis") or item.get("note") or "").strip()
+
+        blocks.append(f"""
+        <div class="axis-card">
+          <div class="axis-top">
+            <span class="axis-title">{esc(title)}</span>
+            <span class="axis-winner">{esc(left_ch if is_left_winner else right_ch)} · {left_pct if is_left_winner else right_pct}%</span>
+          </div>
+          <div class="spec-labels">
+            <span class="{'is-win' if is_left_winner else ''}"><strong>{left_ch}</strong> {left_label}</span>
+            <span class="{'is-win' if not is_left_winner else ''}">{right_label} <strong>{right_ch}</strong></span>
+          </div>
+          <div class="spec-track">
+            <div class="spec-fill {'from-left' if is_left_winner else 'from-right'}" style="width: {left_pct if is_left_winner else right_pct}%;"></div>
+            <span class="spec-mid"></span>
+          </div>
+          {f'<p class="axis-desc">{esc(note)}</p>' if note else ''}
+        </div>
+        """)
+    return "".join(blocks)
+
+
+def render_letter_body_html(payload: dict[str, Any]) -> str:
+    """支持纯信件文本 letter，也兼容结构化 sections，统一渲染成自然流畅的对话框信件流。"""
+    letter = payload.get("letter")
+    if isinstance(letter, str) and letter.strip():
+        out: list[str] = []
+        for raw_line in letter.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith("### "):
+                out.append(f'<h4 class="letter-h4">{esc(line[4:].strip())}</h4>')
+            elif line.startswith("## "):
+                out.append(f'<h3 class="letter-h3">{esc(line[3:].strip())}</h3>')
+            elif line.startswith("# "):
+                out.append(f'<h2 class="letter-h2">{esc(line[2:].strip())}</h2>')
+            else:
+                out.append(f"<p>{esc(line)}</p>")
+        return "".join(out)
+
+    # 兼容 sections 结构，直接流式排版为对话框自然段落
+    sections = payload.get("sections") if isinstance(payload.get("sections"), list) else []
+    out = []
+    for sec in sections:
+        if not isinstance(sec, dict):
+            continue
+        title = str(sec.get("title") or "").strip()
+        body = str(sec.get("body") or "").strip()
+        items = sec.get("items") if isinstance(sec.get("items"), list) else []
+        if title:
+            out.append(f'<h3 class="letter-h3">{esc(title)}</h3>')
+        if body:
+            out.append(render_paragraphs(body))
+        for it in items:
+            if isinstance(it, dict):
+                it_title = str(it.get("title") or "").strip()
+                it_detail = str(it.get("detail") or it.get("body") or "").strip()
+                if it_title:
+                    out.append(f'<h4 class="letter-h4">{esc(it_title)}</h4>')
+                if it_detail:
+                    out.append(render_paragraphs(it_detail))
+            elif it:
+                out.append(f"<p>{esc(it)}</p>")
+    return "".join(out)
+
+
+def render_thinking_html(payload: dict[str, Any]) -> str:
+    """将隐藏的毒舌心里话伪装成 AI 对话框顶部的『已深度思考』折叠思维链。"""
+    thinking = payload.get("thinking") or payload.get("easter_egg")
+    if isinstance(thinking, str):
+        body = thinking.strip()
+        label = "已深度思考（用时 42 秒）"
+    elif isinstance(thinking, dict):
+        body = str(thinking.get("body") or "").strip()
+        seconds = thinking.get("seconds") or 42
+        label = str(thinking.get("label") or f"已深度思考（用时 {seconds} 秒）")
+    else:
+        return ""
+
+    if not body:
+        return ""
+
+    return f"""
+    <div class="thinking-box" id="thinking-box">
+      <button type="button" class="thinking-toggle" onclick="toggleThinking()" aria-expanded="false" id="thinking-btn">
+        <span class="thinking-dot"></span>
+        <span class="thinking-label">{esc(label)}</span>
+        <span class="thinking-chevron" id="thinking-chevron">▾</span>
+      </button>
+      <div class="thinking-content" id="thinking-content">
+        <div class="thinking-inner">
+          {render_paragraphs(body)}
+        </div>
+      </div>
+    </div>
+    """
+
+
+def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
+    code = str(payload.get("persona_code", "HLPS")).upper().strip()
+    if code not in PERSONAS:
+        code = "HLPS"
+    persona = PERSONAS[code]
+
+    raw_code = str(payload.get("raw_code") or code).upper().strip()
+    year = esc(payload.get("year", date.today().year))
+    date_label = esc(payload.get("date_label") or f"{year}-12-31")
+    human_pct = max(5, min(95, int(payload.get("human_pct", 62))))
+    ai_pct = 100 - human_pct
+
+    summary = str(
+        payload.get("summary")
+        or "这一年你在无数次对话与项目推进里，形成了独一无二的人机协作节奏。"
+    ).strip()
+
+    user_prompt = esc(
+        payload.get("user_prompt")
+        or f"{year} 年快结束了，请以长期观察者的视角给我写一封年终复盘信。不要客套，直接说真话。"
+    )
+    ai_name = esc(payload.get("ai_name") or "你的 AI 搭档")
+
+    pills = payload.get("pills")
+    if not (isinstance(pills, list) and len(pills) >= 4):
+        pills = [DEFAULT_AXIS_PILLS.get(ch, ch) for ch in raw_code[:4]]
+    pills_html = "".join(f'<span class="pill">{esc(str(p)[:7])}</span>' for p in pills[:4])
+
+    metrics = payload.get("metrics")
+    metric_pairs: list[tuple[str, str]] = []
+    if isinstance(metrics, list) and len(metrics) >= 3:
+        for m in metrics[:3]:
+            if isinstance(m, dict):
+                metric_pairs.append((str(m.get("label", "")), str(m.get("value", ""))))
+    if len(metric_pairs) != 3:
+        metric_pairs = [
+            ("年度含人量", f"{human_pct}%"),
+            ("人格代号", persona["alias"]),
+            ("AI 协作占比", f"{ai_pct}%"),
+        ]
+    metrics_html = "".join(
+        f"""
+        <div class="metric">
+          <div class="metric-label">{esc(label)}</div>
+          <div class="metric-value">{esc(val)}</div>
+        </div>
+        """
+        for label, val in metric_pairs
+    )
+
+    # 网页第二屏顶部量化快照（3-4 个硬核数据胶囊）
+    stats = payload.get("stats") if isinstance(payload.get("stats"), list) else []
+    stats_html = ""
+    if stats:
+        stat_items = []
+        for st in stats[:4]:
+            if isinstance(st, dict) and st.get("label") and st.get("value"):
+                stat_items.append(
+                    f'<div class="stat-pill"><span class="stat-k">{esc(st["label"])}</span>'
+                    f'<strong class="stat-v">{esc(st["value"])}</strong></div>'
+                )
+        if stat_items:
+            stats_html = f'<div class="stats-row">{"".join(stat_items)}</div>'
+
+    axes_data = payload.get("axes") if isinstance(payload.get("axes"), dict) else {}
+    axes_html = render_axes_html(axes_data, raw_code)
+    thinking_html = render_thinking_html(payload)
+    letter_html = render_letter_body_html(payload)
+
+    card_footer = esc(payload.get("card_footer") or f"Human% 含人量 · {year} 年度协作档案 · 已脱敏")
+
+    name_len = len(persona["name"])
+    hero_name_size = "40px" if name_len >= 7 else "50px"
+    card_name_size = "30px" if name_len >= 7 else ("44px" if name_len >= 5 else "50px")
+
+    img_src = resolve_persona_image(code, assets_dir=assets_dir)
+    hero_art_html = (
+        f'<img src="{img_src}" alt="{esc(persona["name"])}" />'
+        if img_src
+        else f'<div class="art-fallback-hero">{esc(code)}</div>'
+    )
+    card_art_html = (
+        f'<img src="{img_src}" alt="{esc(persona["name"])}" />'
+        if img_src
+        else f'<div class="art-fallback-card">{esc(code)}</div>'
+    )
+
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Human% · {year} 年度协作档案 · {esc(persona['name'])}</title>
+  <style>
+    :root {{
+      --bg: #FFFFFF;
+      --canvas: {persona['canvas']};
+      --accent: {persona['accent']};
+      --pill-bg: {persona['pill_bg']};
+      --star: {persona['star']};
+      --ink: #1A1D1B;
+      --muted: #525854;
+      --subtle: #8C928E;
+      --line: #ECEEEB;
+    }}
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    html {{ scroll-behavior: smooth; }}
+    body {{
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.7;
+    }}
+
+    .container {{
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 0 28px;
+    }}
+
+    /* 顶栏 */
+    .topbar {{
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+    }}
+    .topbar-left {{ display: flex; align-items: baseline; gap: 10px; }}
+    .brand-word {{ font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }}
+    .brand-sub {{ font-size: 12px; color: var(--subtle); font-weight: 500; }}
+    .topbar-date {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      color: var(--subtle);
+    }}
+
+    /* 首屏 Hero */
+    .hero-screen {{
+      min-height: calc(100vh - 64px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 36px 0 28px;
+    }}
+    .hero-main {{
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 44px;
+      align-items: center;
+    }}
+    .hero-title-row {{ display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }}
+    .hero-name {{
+      font-size: {hero_name_size};
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      color: var(--ink);
+    }}
+    .hero-sticker {{
+      background: var(--pill-bg);
+      color: var(--accent);
+      font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      padding: 7px 14px;
+      border-radius: 10px;
+      transform: rotate(-3deg);
+      line-height: 1;
+    }}
+    .hero-quote {{ margin-top: 18px; font-size: 17px; font-weight: 700; color: var(--ink); line-height: 1.55; }}
+    .hero-summary {{ margin-top: 14px; font-size: 14.5px; color: var(--muted); line-height: 1.8; max-width: 420px; }}
+    .hero-actions {{ margin-top: 26px; display: flex; align-items: center; gap: 12px; }}
+    .btn-accent {{
+      border: none;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 10px 22px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: opacity .15s ease, transform .15s ease;
+    }}
+    .btn-accent:hover {{ opacity: .9; transform: translateY(-1px); }}
+    .hero-art {{ display: flex; align-items: center; justify-content: center; }}
+    .hero-art img {{ width: 100%; max-width: 340px; height: auto; object-fit: contain; mix-blend-mode: multiply; }}
+    .art-fallback-hero {{
+      width: 240px;
+      height: 240px;
+      border-radius: 32px;
+      background: var(--canvas);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 42px;
+      font-weight: 900;
+    }}
+    .scroll-cue {{ text-align: center; padding-top: 10px; }}
+    .scroll-cue a {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      font-size: 12.5px;
+      color: var(--subtle);
+      transition: color .15s ease;
+    }}
+    .scroll-cue a:hover {{ color: var(--ink); }}
+
+    /* 第二屏：紧凑 2x2 四维协作画像（一屏轻松装下） */
+    .analysis-wrap {{
+      padding: 48px 0 72px;
+      border-top: 1px solid var(--line);
+    }}
+    .section-head {{
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }}
+    .sec-eyebrow {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }}
+    .sec-title {{
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      margin-top: 4px;
+    }}
+
+    /* 紧凑单行含人量条 */
+    .human-strip {{
+      background: var(--canvas);
+      border-radius: 14px;
+      padding: 13px 18px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 16px;
+      align-items: center;
+    }}
+    .human-strip-label {{ font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; }}
+    .ratio-bar {{ height: 8px; border-radius: 999px; background: rgba(27, 30, 28, 0.1); display: flex; overflow: hidden; }}
+    .ratio-h {{ width: {human_pct}%; background: var(--accent); border-radius: 999px; }}
+    .human-strip-num {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--accent);
+      white-space: nowrap;
+    }}
+
+    /* 量化数据快照行 */
+    .stats-row {{
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }}
+    .stat-pill {{
+      border: 1px solid var(--line);
+      background: #FAFBF9;
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }}
+    .stat-k {{ font-size: 12px; color: var(--subtle); font-weight: 600; }}
+    .stat-v {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }}
+
+    /* 2x2 紧凑四维卡片 */
+    .axes-grid {{
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }}
+    .axis-card {{
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px 16px;
+      background: #FFFFFF;
+    }}
+    .axis-top {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }}
+    .axis-title {{ font-size: 12px; font-weight: 700; color: var(--subtle); }}
+    .axis-winner {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--accent);
+      background: var(--pill-bg);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }}
+    .spec-labels {{
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--subtle);
+      margin-bottom: 5px;
+    }}
+    .spec-labels .is-win {{ color: var(--ink); font-weight: 700; }}
+    .spec-track {{
+      position: relative;
+      height: 6px;
+      border-radius: 999px;
+      background: #EEF0EE;
+      overflow: hidden;
+    }}
+    .spec-fill {{
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: var(--accent);
+      border-radius: 999px;
+    }}
+    .spec-fill.from-left {{ left: 0; }}
+    .spec-fill.from-right {{ right: 0; }}
+    .spec-mid {{
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #FFFFFF;
+      transform: translateX(-50%);
+    }}
+    .axis-desc {{
+      margin-top: 9px;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.6;
+    }}
+
+    /* 第三屏：AI 对话框风格年终信 + 伪装思维链彩蛋 */
+    .chat-section {{
+      margin-top: 52px;
+      padding-top: 40px;
+      border-top: 1px solid var(--line);
+    }}
+    .chat-thread {{
+      margin-top: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }}
+    .user-turn {{
+      display: flex;
+      justify-content: flex-end;
+    }}
+    .user-bubble {{
+      max-width: 78%;
+      background: #F4F5F4;
+      color: var(--ink);
+      font-size: 14.5px;
+      line-height: 1.7;
+      padding: 13px 18px;
+      border-radius: 20px 20px 4px 20px;
+    }}
+    .ai-turn {{
+      display: grid;
+      grid-template-columns: 32px 1fr;
+      gap: 14px;
+      align-items: start;
+    }}
+    .ai-avatar {{
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--canvas);
+      border: 1px solid var(--pill-bg);
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2px;
+    }}
+    .ai-meta {{
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--subtle);
+      margin-bottom: 10px;
+    }}
+
+    /* 伪装成真实大模型 Thinking 折叠栏的隐藏心里话 */
+    .thinking-box {{
+      margin-bottom: 18px;
+    }}
+    .thinking-toggle {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid #E5E7E6;
+      background: #F8F9F8;
+      color: #5C625E;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background .15s ease, border-color .15s ease;
+    }}
+    .thinking-toggle:hover {{
+      background: #F1F3F1;
+      border-color: #D5D9D6;
+      color: var(--ink);
+    }}
+    .thinking-dot {{
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      opacity: 0.7;
+    }}
+    .thinking-chevron {{
+      font-size: 12px;
+      transition: transform .18s ease;
+      display: inline-block;
+    }}
+    .thinking-box.open .thinking-chevron {{
+      transform: rotate(180deg);
+    }}
+    .thinking-content {{
+      display: none;
+      margin-top: 10px;
+      padding-left: 14px;
+      border-left: 2px solid #DCDFD9;
+    }}
+    .thinking-box.open .thinking-content {{
+      display: block;
+    }}
+    .thinking-inner {{
+      background: #F9FAF9;
+      border-radius: 12px;
+      padding: 16px 18px;
+      font-size: 13.5px;
+      line-height: 1.85;
+      color: #5C625E;
+    }}
+    .thinking-inner p + p {{ margin-top: 11px; }}
+
+    /* AI 正文年终信（自然对话框阅读流） */
+    .letter-flow {{
+      font-size: 15px;
+      line-height: 1.9;
+      color: var(--ink);
+    }}
+    .letter-flow p + p {{ margin-top: 13px; }}
+    .letter-h2 {{
+      font-size: 20px;
+      font-weight: 800;
+      margin: 22px 0 10px;
+      color: var(--ink);
+    }}
+    .letter-h3 {{
+      font-size: 17px;
+      font-weight: 800;
+      margin: 26px 0 10px;
+      color: var(--ink);
+      padding-top: 10px;
+      border-top: 1px dashed var(--line);
+    }}
+    .letter-h3:first-child {{
+      margin-top: 4px;
+      padding-top: 0;
+      border-top: none;
+    }}
+    .letter-h4 {{
+      font-size: 15px;
+      font-weight: 700;
+      margin: 18px 0 6px;
+      color: var(--accent);
+    }}
+
+    .page-footer {{
+      margin-top: 64px;
+      padding-top: 22px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--subtle);
+    }}
+
+    /* 分享卡弹窗 Modal */
+    .modal-backdrop {{
+      position: fixed;
+      inset: 0;
+      background: rgba(20, 23, 21, 0.56);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }}
+    .modal-backdrop.open {{ display: flex; }}
+    .modal-shell {{
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      max-height: 96vh;
+    }}
+    .modal-bar {{
+      width: 540px;
+      max-width: 92vw;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #FFFFFF;
+      font-size: 12px;
+    }}
+    .btn-ghost {{
+      border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(255,255,255,0.12);
+      color: #FFFFFF;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .btn-ghost:hover {{ background: rgba(255,255,255,0.24); }}
+
+    /* 官方海报风 3:4 分享卡 */
+    .share-card {{
+      width: 540px;
+      height: 720px;
+      max-width: 92vw;
+      background: var(--canvas);
+      border-radius: 22px;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+      padding: 26px 30px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }}
+    .sc-header {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--accent);
+      font-size: 14.5px;
+      font-weight: 700;
+    }}
+    .sc-date {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 600; }}
+    .sc-hero {{ margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }}
+    .sc-name {{ font-size: {card_name_size}; font-weight: 800; letter-spacing: -0.02em; line-height: 1.08; color: var(--ink); }}
+    .sc-sticker {{
+      flex-shrink: 0;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 25px;
+      font-weight: 900;
+      padding: 10px 18px;
+      border-radius: 14px;
+      transform: rotate(-3.2deg);
+      line-height: 1;
+    }}
+    .sc-stage {{ position: relative; flex: 1; display: flex; align-items: center; justify-content: center; margin: 4px 0; }}
+    .sc-stage img {{ width: 320px; height: 320px; object-fit: contain; mix-blend-mode: multiply; position: relative; z-index: 2; }}
+    .art-fallback-card {{
+      width: 190px;
+      height: 190px;
+      border-radius: 32px;
+      border: 2px dashed var(--accent);
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 38px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    .sparkle {{ position: absolute; fill: var(--star); pointer-events: none; }}
+    .s1 {{ left: 10px; top: 42%; width: 28px; height: 28px; opacity: 0.9; }}
+    .s2 {{ left: 38px; top: 34%; width: 13px; height: 13px; opacity: 0.7; }}
+    .s3 {{ right: 16px; bottom: 16%; width: 24px; height: 24px; opacity: 0.88; }}
+    .sc-quote {{ text-align: center; font-size: 17.5px; font-weight: 700; color: var(--ink); line-height: 1.45; }}
+    .pills {{ margin-top: 14px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }}
+    .pill {{
+      background: var(--pill-bg);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 4px;
+      border-radius: 999px;
+      text-align: center;
+      white-space: nowrap;
+    }}
+    .sc-divider {{ margin-top: 18px; border: none; border-top: 1.5px dashed rgba(27, 30, 28, 0.14); }}
+    .metrics {{ margin-top: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; text-align: center; }}
+    .metric-label {{ font-size: 12.5px; font-weight: 600; color: var(--accent); }}
+    .metric-value {{ margin-top: 4px; font-size: 24px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.15; }}
+    .sc-footer {{ margin-top: 14px; text-align: center; font-size: 10.5px; color: var(--muted); opacity: 0.85; }}
+
+    @media (max-width: 720px) {{
+      .hero-main {{ grid-template-columns: 1fr; gap: 28px; }}
+      .hero-art {{ order: -1; }}
+      .hero-art img {{ max-width: 240px; }}
+      .axes-grid {{ grid-template-columns: 1fr; }}
+      .human-strip {{ grid-template-columns: 1fr; gap: 8px; }}
+      .user-bubble {{ max-width: 92%; }}
+      .share-card {{ transform: scale(0.82); transform-origin: center; }}
+    }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-word">Human%</span>
+        <span class="brand-sub">年度协作档案</span>
+      </div>
+      <span class="topbar-date">{date_label}</span>
+    </header>
+
+    <section class="hero-screen">
+      <div class="hero-main">
+        <div>
+          <div class="hero-title-row">
+            <h1 class="hero-name">{esc(persona['name'])}</h1>
+            <span class="hero-sticker">{esc(persona['alias'])}</span>
+          </div>
+          <p class="hero-quote">“{esc(persona['quote'])}”</p>
+          <p class="hero-summary">{esc(summary)}</p>
+          <div class="hero-actions">
+            <button class="btn-accent" onclick="openCard()">预览分享卡</button>
+          </div>
+        </div>
+        <div class="hero-art">
+          {hero_art_html}
+        </div>
+      </div>
+
+      <div class="scroll-cue">
+        <a href="#analysis">看看 {year} 年的协作画像与年终信 ↓</a>
+      </div>
+    </section>
+
+    <main id="analysis" class="analysis-wrap">
+      <section>
+        <div class="section-head">
+          <div>
+            <div class="sec-eyebrow">FOUR-AXIS SPECTRUM · {esc(raw_code)}</div>
+            <h2 class="sec-title">你在 {year} 年的协作画像</h2>
+          </div>
+        </div>
+
+        <div class="human-strip">
+          <span class="human-strip-label">{year} 年度含人量</span>
+          <div class="ratio-bar"><div class="ratio-h"></div></div>
+          <span class="human-strip-num">{human_pct}%</span>
+        </div>
+
+        {stats_html}
+
+        <div class="axes-grid">
+          {axes_html}
+        </div>
+      </section>
+
+      <section class="chat-section">
+        <div class="sec-eyebrow">LETTER FROM AI</div>
+        <h2 class="sec-title">写给你的 {year} 年终复盘信</h2>
+
+        <div class="chat-thread">
+          <div class="user-turn">
+            <div class="user-bubble">{user_prompt}</div>
+          </div>
+
+          <div class="ai-turn">
+            <div class="ai-avatar">AI</div>
+            <div>
+              <div class="ai-meta">{ai_name}</div>
+              {thinking_html}
+              <article class="letter-flow">
+                {letter_html}
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        <span>Human% · {year} 年度协作档案</span>
+        <button class="btn-accent" style="padding: 7px 16px; font-size: 12px;" onclick="openCard()">预览分享卡</button>
+      </footer>
+    </main>
+  </div>
+
+  <!-- 官方 3:4 海报风分享卡弹窗 -->
+  <div class="modal-backdrop" id="card-modal" onclick="if(event.target===this) closeCard()">
+    <div class="modal-shell">
+      <div class="modal-bar">
+        <span>3:4 脱敏分享卡（右键卡片「截取节点屏幕截图」即可存高清 PNG）</span>
+        <button class="btn-ghost" onclick="closeCard()">关闭</button>
+      </div>
+      <div class="share-card" id="share-card">
+        <div>
+          <header class="sc-header">
+            <span>Human% 含人量</span>
+            <span class="sc-date">{date_label}</span>
+          </header>
+          <section class="sc-hero">
+            <h2 class="sc-name">{esc(persona['name'])}</h2>
+            <div class="sc-sticker">{esc(persona['alias'])}</div>
+          </section>
+        </div>
+
+        <section class="sc-stage">
+          <svg class="sparkle s1" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 0 L14.8 9.2 L24 12 L14.8 14.8 L12 24 L9.2 14.8 L0 12 L9.2 9.2 Z" />
+          </svg>
+          <svg class="sparkle s2" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 0 L14.8 9.2 L24 12 L14.8 14.8 L12 24 L9.2 14.8 L0 12 L9.2 9.2 Z" />
+          </svg>
+          <svg class="sparkle s3" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 0 L14.8 9.2 L24 12 L14.8 14.8 L12 24 L9.2 14.8 L0 12 L9.2 9.2 Z" />
+          </svg>
+          {card_art_html}
+        </section>
+
+        <div>
+          <p class="sc-quote">{esc(persona['quote'])}</p>
+          <div class="pills">{pills_html}</div>
+          <hr class="sc-divider" />
+          <section class="metrics">{metrics_html}</section>
+          <footer class="sc-footer">{card_footer}</footer>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function openCard() {{
+      document.getElementById('card-modal').classList.add('open');
+    }}
+    function closeCard() {{
+      document.getElementById('card-modal').classList.remove('open');
+    }}
+    function toggleThinking() {{
+      const box = document.getElementById('thinking-box');
+      const btn = document.getElementById('thinking-btn');
+      if (!box || !btn) return;
+      const isOpen = box.classList.toggle('open');
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }}
+    document.addEventListener('keydown', (e) => {{
+      if (e.key === 'Escape') closeCard();
+    }});
+  </script>
+</body>
+</html>
+"""
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="生成 Human% 2026 年度 BYTI 网页报告（含思维链彩蛋与 3:4 分享卡）")
+    parser.add_argument("--json", required=True, help="JSON 字符串或 JSON 文件路径")
+    parser.add_argument("--output", default="human-percent-2026-report.html", help="输出 HTML 路径")
+    parser.add_argument("--assets-dir", default=None, help="可选角色插画目录（默认自动寻找）")
+    args = parser.parse_args()
+
+    raw = args.json.strip()
+    payload = json.loads(raw) if raw.startswith("{") else json.loads(Path(raw).read_text(encoding="utf-8"))
+
+    out_path = Path(args.output).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(render_html(payload, assets_dir=args.assets_dir), encoding="utf-8")
+    print(f"已生成 Human% 年度网页报告: {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

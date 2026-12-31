@@ -229,8 +229,8 @@ def analyze_git_repo(repo: Path, year: int) -> dict[str, Any] | None:
 
         if msg and not msg.startswith("Merge "):
             all_messages.append(msg[:120])
-            if len(sample_messages) < 8:
-                sample_messages.append(msg[:90])
+            if len(sample_messages) < 4:
+                sample_messages.append(msg[:80])
 
     total = len(lines)
     first_date = min(dates) if dates else ""
@@ -482,16 +482,16 @@ def scan_codex_sessions(year: int) -> dict[str, Any]:
             if dt.hour >= 23 or dt.hour < 5:
                 late_night += 1
             if name:
-                clean = " ".join(name.split())[:90]
+                clean = " ".join(name.split())[:70]
                 bucket = per_month_titles.setdefault(ym, [])
-                if len(bucket) < 4:
+                if len(bucket) < 5:
                     bucket.append(clean)
 
         if year_sessions > 0:
             sample_titles: list[str] = []
             for ym in sorted(per_month_titles.keys()):
                 for title in per_month_titles[ym]:
-                    if len(sample_titles) >= 16:
+                    if len(sample_titles) >= 24:
                         break
                     sample_titles.append(f"[{ym}] {title}")
             return {

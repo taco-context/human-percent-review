@@ -216,7 +216,7 @@ def resolve_persona_image(code: str, assets_dir: str | None = None) -> str:
         Path(__file__).resolve().parents[4] / "website" / "public" / "images" / "human-percent",
     ])
     for d in base_dirs:
-        for ext, mime in ((".webp", "image/webp"), (".png", "image/png")):
+        for ext, mime in ((".png", "image/png"), (".webp", "image/webp")):
             path = d / f"{code}{ext}"
             if path.is_file():
                 b64 = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -600,7 +600,7 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
     }}
     .btn-accent:hover {{ opacity: .9; transform: translateY(-1px); }}
     .hero-art {{ display: flex; align-items: center; justify-content: center; }}
-    .hero-art img {{ width: 100%; max-width: 340px; height: auto; object-fit: contain; mix-blend-mode: multiply; }}
+    .hero-art img {{ width: 100%; max-width: 340px; height: auto; object-fit: contain; }}
     .art-fallback-hero {{
       width: 240px;
       height: 240px;
@@ -1059,7 +1059,7 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
       line-height: 1;
     }}
     .sc-stage {{ position: relative; flex: 1; display: flex; align-items: center; justify-content: center; margin: 4px 0; }}
-    .sc-stage img {{ width: 320px; height: 320px; object-fit: contain; mix-blend-mode: multiply; position: relative; z-index: 2; }}
+    .sc-stage img {{ width: 320px; height: 320px; object-fit: contain; position: relative; z-index: 2; }}
     .art-fallback-card {{
       width: 190px;
       height: 190px;
@@ -1418,10 +1418,7 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
           const scale = Math.min(box / img.width, box / img.height);
           const iw = img.width * scale;
           const ih = img.height * scale;
-          ctx.save();
-          ctx.globalCompositeOperation = 'multiply';
           ctx.drawImage(img, (W - iw) / 2, 260 + (box - ih) / 2, iw, ih);
-          ctx.restore();
           finishRender();
         }};
         img.onerror = finishRender;

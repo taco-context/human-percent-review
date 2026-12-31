@@ -44,28 +44,28 @@ npx skills add taco-context/human-percent-review
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="assets/HKRB.webp" width="110" /><br/><b>我来吧 · MINE</b><br/><sub>看完 AI 的回答，你突然恢复了自主意识。</sub></td>
+    <td align="center" width="25%"><img src="assets/HKRB.png" width="110" /><br/><b>我来吧 · MINE</b><br/><sub>看完 AI 的回答，你突然恢复了自主意识。</sub></td>
     <td align="center" width="25%"><img src="assets/HKRS.png" width="110" /><br/><b>人力「资源」 · TOOL</b><br/><sub>你调用了它的算力，它调用了你。</sub></td>
     <td align="center" width="25%"><img src="assets/HKPB.png" width="110" /><br/><b>已读不回用户 · SEEN</b><br/><sub>你说得对，但我有自己的想法。</sub></td>
-    <td align="center" width="25%"><img src="assets/HKPS.webp" width="110" /><br/><b>实习生 · OKOK</b><br/><sub>好的，收到，我先学习一下。转正时间待定。</sub></td>
+    <td align="center" width="25%"><img src="assets/HKPS.png" width="110" /><br/><b>实习生 · OKOK</b><br/><sub>好的，收到，我先学习一下。转正时间待定。</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="assets/HLRB.webp" width="110" /><br/><b>西西弗斯 · LOOP</b><br/><sub>你好不容易把工作推给了 AI，工作又滚了回来。</sub></td>
+    <td align="center"><img src="assets/HLRB.png" width="110" /><br/><b>西西弗斯 · LOOP</b><br/><sub>你好不容易把工作推给了 AI，工作又滚了回来。</sub></td>
     <td align="center"><img src="assets/HLRS.png" width="110" /><br/><b>人工智能的人工部分 · HUMA-N</b><br/><sub>目前尚不清楚谁在辅助谁。</sub></td>
-    <td align="center"><img src="assets/HLPB.webp" width="110" /><br/><b>突然智人 · IQUP</b><br/><sub>刚才那一瞬间，人类完成了进化。</sub></td>
-    <td align="center"><img src="assets/HLPS.webp" width="110" /><br/><b>碳基小模型 · CARB-2B</b><br/><sub>参数不详，支持离线运行，主要能源为碳水化合物。</sub></td>
+    <td align="center"><img src="assets/HLPB.png" width="110" /><br/><b>突然智人 · IQUP</b><br/><sub>刚才那一瞬间，人类完成了进化。</sub></td>
+    <td align="center"><img src="assets/HLPS.png" width="110" /><br/><b>碳基小模型 · CARB-2B</b><br/><sub>参数不详，支持离线运行，主要能源为碳水化合物。</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="assets/AKRB.webp" width="110" /><br/><b>大语言模型的小领导 · PUA!</b><br/><sub>官不大，意见不少。</sub></td>
+    <td align="center"><img src="assets/AKRB.png" width="110" /><br/><b>大语言模型的小领导 · PUA!</b><br/><sub>官不大，意见不少。</sub></td>
     <td align="center"><img src="assets/AKRS.png" width="110" /><br/><b>人类水印 · MARK</b><br/><sub>主要作用是证明这份东西确实经过人手。</sub></td>
-    <td align="center"><img src="assets/AKPB.webp" width="110" /><br/><b>一句话的事 · EZPZ</b><br/><sub>别人说「一句话的事」是客套，你是实话。</sub></td>
+    <td align="center"><img src="assets/AKPB.png" width="110" /><br/><b>一句话的事 · EZPZ</b><br/><sub>别人说「一句话的事」是客套，你是实话。</sub></td>
     <td align="center"><img src="assets/AKPS.png" width="110" /><br/><b>草履虫 · CVVV</b><br/><sub>接收刺激，作出反应。</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="assets/ALRB.webp" width="110" /><br/><b>女娲 · FIX-R</b><br/><sub>AI 负责捅破天，你负责补天。</sub></td>
+    <td align="center"><img src="assets/ALRB.png" width="110" /><br/><b>女娲 · FIX-R</b><br/><sub>AI 负责捅破天，你负责补天。</sub></td>
     <td align="center"><img src="assets/ALRS.png" width="110" /><br/><b>模型它爹 · BABA</b><br/><sub>别人望子成龙，你望机成龙。</sub></td>
     <td align="center"><img src="assets/ALPB.png" width="110" /><br/><b>谢谢 AI · 3QAI</b><br/><sub>以上内容由 AI 完成，本人负责感谢。</sub></td>
-    <td align="center"><img src="assets/ALPS.webp" width="110" /><br/><b>两脚转接头 · USBC</b><br/><sub>一根有五险一金的数据线。</sub></td>
+    <td align="center"><img src="assets/ALPS.png" width="110" /><br/><b>两脚转接头 · USBC</b><br/><sub>一根有五险一金的数据线。</sub></td>
   </tr>
 </table>
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Human% · 跨项目与多本地 AI Agent 年度轨迹轻量采集脚本（纯标准库、只读本地）
+Human% · 跨项目与多本地 AI Agent 年度轨迹轻量采集脚本（只读本地）
 
 跨系统支持：macOS / Windows / Linux
 支持自动穿透检测：
@@ -9,7 +9,7 @@ Human% · 跨项目与多本地 AI Agent 年度轨迹轻量采集脚本（纯标
 - 自动汇总跨 Agent 使用占比（年度正宫 vs 深夜备胎）与高频口头禅/驯化词线索
 
 安全边界：
-- 仅读取 Git 提交元数据、文件修改时间戳与后缀、各 AI 工具的轻量会话计数/时间/少量开场标题。
+- 统计 Git 提交、文件时间戳和 AI 会话。对支持的用户消息正文做本地规则匹配，另抽样标题和部分开场提问。
 - 不读取 .env、密钥文件或源码/文档正文，不联网、不上传任何数据。
 """
 
@@ -24,9 +24,14 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from .collaboration_score import as_date, records, score_history, user_text
+else:
+    from collaboration_score import as_date, records, score_history, user_text
 
 SKIP_DIRS = {
     ".git",
@@ -61,8 +66,8 @@ def is_skippable_dir(name: str) -> bool:
 
 PHRASE_CANDIDATES = [
     "帮我", "修复", "重写", "重构", "不要", "不对", "再改", "检查", "优化",
-    "为什么", "报错", "兜底", "太像", "直接", "整理", "精简", "别", "先看",
-    "fix", "refactor", "revert", "wip", "hotfix", "bug", "debug", "cleanup",
+    "为什么", "报错", "兜底", "太像", "直接", "整理", "精简", "先看",
+    "你看一下", "你觉得", "看一下", "先别", "能不能", "可以吗", "怎么", "重新", "感觉", "我觉得", "你再", "继续",
 ]
 
 TOOL_DISPLAY_NAMES = {
@@ -186,7 +191,17 @@ def discover_git_repos(roots: list[Path], max_depth: int = 3, limit: int = 50) -
     return repos
 
 
-def analyze_git_repo(repo: Path, year: int) -> dict[str, Any] | None:
+def analyze_git_repo(repo: Path, year: int, extra_emails=()) -> dict[str, Any] | None:
+    emails = {e.strip().casefold() for e in extra_emails if e.strip()}
+    try:
+        cfg = subprocess.run(["git", "-C", str(repo), "config", "--get", "user.email"],
+                             capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if cfg.returncode == 0 and cfg.stdout.strip():
+        emails.add(cfg.stdout.strip().casefold())
+    if not emails:
+        return None
     since = f"{year}-01-01 00:00:00"
     until = f"{year}-12-31 23:59:59"
     cmd = [
@@ -196,9 +211,9 @@ def analyze_git_repo(repo: Path, year: int) -> dict[str, Any] | None:
         "log",
         f"--since={since}",
         f"--until={until}",
-        "--pretty=format:%aI\t%s",
-        "-n",
-        "1000",
+        "--pretty=format:%ae\t%aI\t%s",
+        "--fixed-strings", "--regexp-ignore-case",
+        *(f"--author=<{e}>" for e in sorted(emails)),
     ]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=False)
@@ -208,7 +223,11 @@ def analyze_git_repo(repo: Path, year: int) -> dict[str, Any] | None:
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
 
-    lines = [line for line in proc.stdout.splitlines() if "\t" in line]
+    lines = []
+    for line in proc.stdout.splitlines():
+        email, _, rest = line.partition("\t")
+        if email.casefold() in emails and "\t" in rest:
+            lines.append(rest)
     if not lines:
         return None
 
@@ -281,9 +300,10 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
     folders: list[dict[str, Any]] = []
     year_end = datetime(year, 12, 31)
 
+    active_dates = set()
     for root in roots:
         root = root.expanduser().resolve()
-        if not root.exists() or not root.is_dir():
+        if not root.is_dir() or any((d / ".git").exists() for d in (root, *root.parents)):
             continue
 
         candidates = [p for p in sorted(root.iterdir()) if p.is_dir() and not is_skippable_dir(p.name)]
@@ -298,6 +318,11 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
             dates: list[str] = []
 
             for cur_root, dirs, files in os.walk(folder):
+                if ".git" in dirs or ".git" in files:
+                    dirs[:] = []
+                    continue
+                dirs.sort()
+                files.sort()
                 cur_p = Path(cur_root)
                 rel_depth = len(cur_p.relative_to(folder).parts) if cur_p != folder else 0
                 if rel_depth >= max_depth:
@@ -306,7 +331,7 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
                     dirs[:] = [d for d in dirs if not is_skippable_dir(d)]
 
                 for fname in files:
-                    if fname.startswith("."):
+                    if fname.startswith(".") or re.fullmatch(r"human-percent-\d+-report(?:-\d+)?\.html", fname):
                         continue
                     fpath = cur_p / fname
                     try:
@@ -316,6 +341,7 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
                     mtime = datetime.fromtimestamp(st.st_mtime)
                     if mtime.year != year:
                         continue
+                    active_dates.add(mtime.date())
                     file_count += 1
                     months[mtime.strftime("%Y-%m")] += 1
                     dates.append(mtime.strftime("%Y-%m-%d"))
@@ -352,6 +378,7 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
 
     folders.sort(key=lambda x: x["modified_files"], reverse=True)
     return {
+        "active_days": len(active_dates),
         "active_folders_count": len(folders),
         "total_modified_files": sum(f["modified_files"] for f in folders),
         "potentially_paused_folders": [f["name"] for f in folders if f["potentially_paused"]][:10],
@@ -359,195 +386,94 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
     }
 
 
-def extract_claude_first_prompt(sf: Path) -> str:
+def extract_claude_first_prompt(sf: Path, year: int) -> str:
     try:
-        with sf.open("r", encoding="utf-8", errors="ignore") as f:
-            for _ in range(30):
-                raw = f.readline()
-                if not raw:
-                    break
-                if '"role":"user"' not in raw and '"type":"user"' not in raw:
-                    continue
-                try:
-                    obj = json.loads(raw)
-                except json.JSONDecodeError:
-                    continue
-                msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
-                content = msg.get("content", "")
-                text = ""
-                if isinstance(content, str):
-                    text = content.strip()
-                elif isinstance(content, list):
-                    for item in content:
-                        if isinstance(item, dict) and item.get("type") == "text":
-                            text = str(item.get("text", "")).strip()
-                            if text:
-                                break
-                if text and not text.startswith("<") and len(text) >= 6:
-                    return text.replace("\n", " ")[:120]
+        for index, obj in enumerate(records(sf)):
+            if index >= 30:
+                break
+            dt = as_date(obj.get("timestamp"))
+            if dt and dt.year != year:
+                continue
+            text = user_text("claude_code", obj)
+            if isinstance(text, str) and not text.lstrip().startswith("<") and len(text.strip()) >= 6:
+                return " ".join(text.split())[:120]
     except OSError:
         pass
     return ""
 
 
-def scan_claude_code(year: int) -> dict[str, Any]:
-    base = Path.home() / ".claude" / "projects"
-    if not base.exists():
-        return {"detected": False}
-
-    year_sessions = 0
-    months: Counter[str] = Counter()
-    late_night = 0
-    per_month_files: dict[str, list[Path]] = {}
-
-    for sf in base.rglob("*.jsonl"):
-        try:
-            mtime = datetime.fromtimestamp(sf.stat().st_mtime)
-        except OSError:
-            continue
-        if mtime.year != year:
-            continue
-        year_sessions += 1
-        ym = mtime.strftime("%Y-%m")
-        months[ym] += 1
-        if mtime.hour >= 23 or mtime.hour < 5:
-            late_night += 1
-        bucket = per_month_files.setdefault(ym, [])
-        if len(bucket) < 5:
-            bucket.append(sf)
-
-    sample_prompts: list[str] = []
-    for ym in sorted(per_month_files.keys()):
-        for sf in per_month_files[ym]:
-            if len(sample_prompts) >= 16:
-                break
-            prompt = extract_claude_first_prompt(sf)
-            if prompt:
-                sample_prompts.append(f"[{ym}] {prompt}")
-
+def session_counts(dates) -> dict[str, Any]:
+    dates = list(dates)
+    months = Counter(dt.strftime("%Y-%m") for dt in dates)
+    late = sum(dt.hour >= 23 or dt.hour < 5 for dt in dates)
     return {
-        "detected": year_sessions > 0,
-        "year_sessions": year_sessions,
+        "detected": bool(dates),
+        "year_sessions": len(dates),
         "active_months": dict(sorted(months.items())),
-        "late_night_sessions": late_night,
-        "late_night_ratio": round(late_night / year_sessions, 2) if year_sessions else 0.0,
-        "sample_prompts": sample_prompts,
+        "late_night_sessions": late,
+        "late_night_ratio": round(late / len(dates), 2) if dates else 0.0,
     }
 
 
-def parse_iso_local(ts: str) -> datetime | None:
-    raw = (ts or "").strip()
-    if not raw:
-        return None
-    if raw.endswith("Z"):
-        raw = raw[:-1] + "+00:00"
+def scan_claude_code(year, sessions):
+    result = session_counts(dt for dt, path in sessions.values())
+    prompts = []
+    monthly = Counter()
+    for dt, path in sorted(sessions.values(), key=lambda row: row[0].timestamp()):
+        if len(prompts) == 16:
+            break
+        if monthly[dt.month] >= 5:
+            continue
+        monthly[dt.month] += 1
+        prompt = extract_claude_first_prompt(path, year)
+        if prompt:
+            prompts.append(f"[{dt:%Y-%m}] {prompt}")
+    result["sample_prompts"] = prompts
+    return result
+
+
+def scan_codex_sessions(year, sessions):
+    # The index also holds title-only sessions. Union by ID with the transcripts.
+    index = Path.home() / ".codex" / "session_index.jsonl"
+    titles = {}
     try:
-        dt = datetime.fromisoformat(raw)
-        return dt.astimezone() if dt.tzinfo is not None else dt
-    except ValueError:
-        return None
-
-
-def scan_codex_sessions(year: int) -> dict[str, Any]:
-    codex_dir = Path.home() / ".codex"
-    if not codex_dir.exists():
-        return {"detected": False}
-
-    # 优先读取 session_index.jsonl（覆盖归档与跨月完整记录，避免只看 sessions/ 漏掉历史月份）
-    index_path = codex_dir / "session_index.jsonl"
-    if index_path.is_file():
-        by_id: dict[str, tuple[str, datetime]] = {}
-        try:
-            with index_path.open("r", encoding="utf-8", errors="ignore") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    tid = str(obj.get("id") or "").strip()
-                    name = str(obj.get("thread_name") or "").strip()
-                    dt = parse_iso_local(str(obj.get("updated_at") or ""))
-                    if not tid or dt is None:
-                        continue
-                    prev = by_id.get(tid)
-                    if prev is None or dt >= prev[1]:
-                        by_id[tid] = (name, dt)
-        except OSError:
-            by_id = {}
-
-        year_sessions = 0
-        months: Counter[str] = Counter()
-        late_night = 0
-        per_month_titles: dict[str, list[str]] = {}
-
-        for _tid, (name, dt) in sorted(by_id.items(), key=lambda item: item[1][1]):
-            if dt.year != year:
-                continue
-            low = name.lower()
-            # 剔除 Codex 自动生成的 Guardian review 系统子会话，避免污染用户会话计数
-            if low == "guardian review" or low.startswith("guardian review "):
-                continue
-            year_sessions += 1
-            ym = dt.strftime("%Y-%m")
-            months[ym] += 1
-            if dt.hour >= 23 or dt.hour < 5:
-                late_night += 1
-            if name:
-                clean = " ".join(name.split())[:70]
-                bucket = per_month_titles.setdefault(ym, [])
-                if len(bucket) < 5:
-                    bucket.append(clean)
-
-        if year_sessions > 0:
-            sample_titles: list[str] = []
-            for ym in sorted(per_month_titles.keys()):
-                for title in per_month_titles[ym]:
-                    if len(sample_titles) >= 24:
-                        break
-                    sample_titles.append(f"[{ym}] {title}")
-            return {
-                "detected": True,
-                "source": "session_index",
-                "year_sessions": year_sessions,
-                "active_months": dict(sorted(months.items())),
-                "late_night_sessions": late_night,
-                "late_night_ratio": round(late_night / year_sessions, 2),
-                "sample_titles": sample_titles,
-            }
-
-    # 兜底：若无 session_index.jsonl，则合并扫描 sessions/ 与 archived_sessions/
-    scan_dirs = [d for d in (codex_dir / "sessions", codex_dir / "archived_sessions") if d.exists()]
-    if not scan_dirs:
-        return {"detected": False}
-
-    year_sessions = 0
-    months = Counter()
-    late_night = 0
-
-    for base in scan_dirs:
-        for sf in base.rglob("*.jsonl"):
-            try:
-                mtime = datetime.fromtimestamp(sf.stat().st_mtime)
-            except OSError:
-                continue
-            if mtime.year != year:
-                continue
-            year_sessions += 1
-            months[mtime.strftime("%Y-%m")] += 1
-            if mtime.hour >= 23 or mtime.hour < 5:
-                late_night += 1
-
-    return {
-        "detected": year_sessions > 0,
-        "source": "sessions_dir",
-        "year_sessions": year_sessions,
-        "active_months": dict(sorted(months.items())),
-        "late_night_sessions": late_night,
-        "late_night_ratio": round(late_night / year_sessions, 2) if year_sessions else 0.0,
-    }
+        with index.open("r", encoding="utf-8", errors="ignore") as stream:
+            for line in stream:
+                try:
+                    obj = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                sid = str(obj.get("id") or "").strip()
+                dt = as_date(obj.get("updated_at"))
+                if not sid or dt is None:
+                    continue
+                if sid not in titles or dt.timestamp() >= titles[sid][0].timestamp():
+                    titles[sid] = dt, str(obj.get("thread_name") or "").strip()
+    except OSError:
+        pass
+    dates = {sid: dt for sid, (dt, path) in sessions.items()}
+    buckets = {}
+    for sid, (updated, name) in sorted(titles.items(), key=lambda item: item[1][0].timestamp()):
+        if name.lower().startswith("guardian review"):
+            dates.pop(sid, None)
+            continue
+        if updated.year != year:
+            continue
+        dt = dates.setdefault(sid, updated)
+        if name:
+            buckets.setdefault(dt.month, []).append(f"[{dt:%Y-%m}] {' '.join(name.split())[:70]}")
+    # Sample across the whole year rather than filling all 24 slots in spring.
+    samples = []
+    for i in range(5):
+        for month in sorted(buckets):
+            rows = buckets[month]
+            if len(rows) > i and len(samples) < 24:
+                samples.append(rows[i * len(rows) // min(5, len(rows))])
+    samples.sort()
+    return dict(session_counts(dates.values()), sample_titles=samples,
+                source="session_index" if titles else "sessions_dir")
 
 
 def scan_antigravity_brain(year: int) -> dict[str, Any]:
@@ -561,7 +487,7 @@ def scan_antigravity_brain(year: int) -> dict[str, Any]:
     per_month_dirs: dict[str, list[Path]] = {}
 
     for d in base.iterdir():
-        if not d.is_dir():
+        if not d.is_dir() or not any(d.glob("*.md")):
             continue
         try:
             mtime = datetime.fromtimestamp(d.stat().st_mtime)
@@ -745,8 +671,27 @@ def scan_opencode(year: int) -> dict[str, Any]:
     }
 
 
-def build_loyalty_summary(ai_tools: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """汇总各本地 AI Agent 的 2026 会话占比，识别「年度正宫」与「深夜备胎」。"""
+def launch_tool():
+    for marker, tool in (("CODEX_THREAD_ID", "codex"), ("CODEX_SESSION_ID", "codex"),
+                         ("CLAUDECODE", "claude_code"), ("CURSOR_AGENT", "cursor"),
+                         ("OPENCODE", "opencode")):
+        if os.environ.get(marker):
+            return tool
+    return ""
+
+
+def build_loyalty_summary(ai_tools, *, usage=None, host="", as_of=None):
+    """Keep annual counts separate from the tools used in the last 30 days."""
+    end = as_of or date.today()
+    start = end - timedelta(days=29)
+    usage = usage or {}
+    recent = {}
+    for tool, (days, nights) in usage.items():
+        recent[tool] = {
+            "active_days": sum(start <= day <= end for day in days),
+            "night_days": sum(start <= day <= end for day in nights),
+            "last_active": max(days).isoformat() if days else "",
+        }
     entries: list[dict[str, Any]] = []
     for tool_name, info in ai_tools.items():
         if not isinstance(info, dict) or not info.get("detected"):
@@ -761,7 +706,7 @@ def build_loyalty_summary(ai_tools: dict[str, dict[str, Any]]) -> dict[str, Any]
                 "late_night_ratio": round(night / count, 2),
             })
 
-    entries.sort(key=lambda x: x["sessions"], reverse=True)
+    entries.sort(key=lambda x: (x["sessions"], x["tool"] == host), reverse=True)
     total = sum(e["sessions"] for e in entries)
     if total == 0:
         return {"tools_used_count": 0, "total_sessions": 0, "share_by_tool": []}
@@ -779,63 +724,28 @@ def build_loyalty_summary(ai_tools: dict[str, dict[str, Any]]) -> dict[str, Any]
     n_tools = len(shares)
     top = shares[0]
 
-    # 识别深夜备胎：优先找除正宫外深夜占比最高、且至少有 2 次深夜会话的工具；否则取全平台深夜占比最高者
-    others_night = [s for s in shares[1:] if s["late_night_sessions"] >= 2]
-    night_candidate = (
-        max(others_night, key=lambda x: (x["late_night_ratio"], x["late_night_sessions"]))
-        if others_night
-        else max(shares, key=lambda x: (x["late_night_ratio"], x["late_night_sessions"]))
-    )
-
-    if n_tools == 1:
-        verdict = "纯爱专一（全年死磕同一家）"
-    elif n_tools == 2 and top["share_pct"] >= 80:
-        verdict = "偶尔偷腥（主副分明）"
-    elif n_tools == 2:
-        verdict = "双线并行（端水大师）"
-    elif top["share_pct"] >= 60:
-        verdict = f"主宠分明 · 脚踏 {n_tools} 只船"
-    else:
-        verdict = f"顶级 AI 海王（{n_tools} 家反复横跳，哪家有额度找哪家）"
-
+    candidates = [s["tool"] for s in shares if recent.get(s["tool"], {}).get("active_days")]
+    current = night = ""
+    if candidates:
+        current = max(candidates, key=lambda key: (recent[key]["active_days"], key == host))
+        # Near ties favor the app the user chose to run the review in.
+        if host in candidates and recent[host]["active_days"] >= 0.8 * recent[current]["active_days"]:
+            current = host
+        ranked = sorted(candidates, key=lambda key: recent[key]["night_days"], reverse=True)
+        best = recent[ranked[0]]["night_days"]
+        if best >= 2 and (len(ranked) == 1 or best > recent[ranked[1]]["night_days"]):
+            night = ranked[0]
     return {
         "tools_used_count": n_tools,
         "total_sessions": total,
         "main_tool": top["tool"],
         "main_tool_share_pct": top["share_pct"],
-        "night_owl_tool": night_candidate["tool"] if night_candidate["late_night_sessions"] > 0 else "",
-        "night_owl_ratio": night_candidate["late_night_ratio"] if night_candidate["late_night_sessions"] > 0 else 0.0,
-        "loyalty_verdict": verdict,
+        "launch_tool": host,
+        "recent_main_tool": current,
+        "recent_30_days": recent,
+        "night_owl_tool": night,
         "share_by_tool": shares,
     }
-
-
-def extract_top_phrases(repo_reports: list[dict[str, Any]], ai_tools: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """从抽样提示词与提交信息中统计高频口头禅 / 驯化词，供思维链与画像引用。"""
-    corpus: list[str] = []
-    for r in repo_reports:
-        corpus.extend(r.get("_all_messages") or [])
-    for info in ai_tools.values():
-        for field in ("sample_prompts", "sample_titles", "sample_artifact_titles"):
-            vals = info.get(field)
-            if isinstance(vals, list):
-                corpus.extend(str(v) for v in vals)
-
-    if not corpus:
-        return []
-
-    counts: Counter[str] = Counter()
-    for text in corpus:
-        low = text.lower()
-        for phrase in PHRASE_CANDIDATES:
-            if phrase.isascii():
-                if re.search(rf"\b{re.escape(phrase)}\b", low):
-                    counts[phrase] += 1
-            else:
-                if phrase in text:
-                    counts[phrase] += 1
-
-    return [{"phrase": p, "hits": c} for p, c in counts.most_common(6) if c >= 2]
 
 
 def build_axis_signals(
@@ -951,14 +861,18 @@ def build_report_defaults(
     if tools_cnt >= 2 and main_tool:
         main_label = TOOL_DISPLAY_NAMES.get(main_tool, main_tool)
         main_pct = loyalty.get("main_tool_share_pct", 0)
-        night_tool = str(loyalty.get("night_owl_tool") or "")
-        night_ratio_pct = int(round(float(loyalty.get("night_owl_ratio") or 0.0) * 100))
-        if night_tool and night_tool != main_tool and night_ratio_pct > 0:
-            night_label = TOOL_DISPLAY_NAMES.get(night_tool, night_tool)
-            val = f"正宫 **{main_label}**（{main_pct}%）· 深夜最常找 **{night_label}**（深夜占比 {night_ratio_pct}%）"
-        else:
-            val = f"正宫 **{main_label}**（{main_pct}%）· {loyalty.get('loyalty_verdict', '')}"
-        fun_facts.append({"label": "年度正宫 vs 深夜备胎", "value": val})
+        current = loyalty.get("recent_main_tool")
+        night = loyalty.get("night_owl_tool")
+        val = f"全年 **{main_label}** 占 {main_pct}%"
+        if current:
+            recent = loyalty["recent_30_days"]
+            days = recent[current]["active_days"]
+            tied = [k for k, r in recent.items() if r["active_days"] == days and k != current]
+            names = "、".join(TOOL_DISPLAY_NAMES.get(k, k) for k in [current] + tied)
+            val += f" · 近 30 天 **{names}** {'各' if tied else ''}活跃 {days} 天"
+        if night and night != current:
+            val += f" · 近 30 天深夜常用 **{TOOL_DISPLAY_NAMES.get(night, night)}**"
+        fun_facts.append({"label": "年度 AI 搭档", "value": val})
 
     if top_phrases:
         words = [str(item["phrase"]) for item in top_phrases[:3] if item.get("phrase")]
@@ -975,9 +889,12 @@ def build_report_defaults(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="采集 2026 年度跨项目与多本地 AI Agent 轻量协作数据")
+    parser.add_argument("--git-email", action="append", default=[], help="额外的本人 Git 邮箱，可重复")
+    parser.add_argument("--host-app", choices=sorted(TOOL_DISPLAY_NAMES), default=launch_tool(),
+                        help="发起复盘的工具，近期使用接近时优先")
     parser.add_argument("--year", type=int, default=2026, help="复盘年份（默认 2026）")
     parser.add_argument("--roots", nargs="*", help="指定扫描的项目根目录列表")
-    parser.add_argument("--current-only", action="store_true", help="仅扫描当前工作目录")
+    parser.add_argument("--current-only", action="store_true", help="项目仅限当前目录，AI 历史仍全局扫描")
     parser.add_argument("--out", default=None, help="可选：同时将采集结果 JSON 保存到文件供 render_report.py --collected 直接读取")
     args = parser.parse_args()
 
@@ -1005,35 +922,44 @@ def main() -> int:
 
     repo_reports: list[dict[str, Any]] = []
     for repo in repos:
-        info = analyze_git_repo(repo, args.year)
+        info = analyze_git_repo(repo, args.year, args.git_email)
         if info:
             repo_reports.append(info)
 
     repo_reports.sort(key=lambda x: x["commits"], reverse=True)
 
+    activity, usage = {}, {}
+    score = score_history(args.year, get_app_data_roots(), activity=activity, usage=usage, phrases=PHRASE_CANDIDATES)
     ai_tools = {
-        "claude_code": scan_claude_code(args.year),
-        "codex": scan_codex_sessions(args.year),
-        "antigravity": scan_antigravity_brain(args.year),
+        "claude_code": scan_claude_code(args.year, activity.get("claude_code", {})),
+        "codex": scan_codex_sessions(args.year, activity.get("codex", {})),
+        "antigravity": session_counts(dt for dt, path in activity.get("antigravity", {}).values())
+            if activity.get("antigravity") else scan_antigravity_brain(args.year),
         "cursor": scan_vscode_family_ai("Cursor", args.year),
         "windsurf": scan_vscode_family_ai("Windsurf", args.year),
         "cline_or_roo": scan_cline_family(args.year),
         "opencode": scan_opencode(args.year),
     }
+    for tool in ("cursor", "cline_or_roo"):
+        if not ai_tools[tool].get("detected") and activity.get(tool):
+            ai_tools[tool] = session_counts(dt for dt, path in activity[tool].values())
     detected_ai_tools = {k: v for k, v in ai_tools.items() if v.get("detected")}
 
-    top_phrases = extract_top_phrases(repo_reports, detected_ai_tools)
+    top_phrases = score.pop("top_phrases")
 
     # 移除内部临时字段，保持输出干净
     clean_repos = [{k: v for k, v in r.items() if not k.startswith("_")} for r in repo_reports]
     total_commits = sum(r["commits"] for r in clean_repos)
     abandoned = [r["name"] for r in clean_repos if r["potentially_abandoned"]]
-    loyalty = build_loyalty_summary(detected_ai_tools)
+    loyalty = build_loyalty_summary(detected_ai_tools, usage=usage, host=args.host_app,
+                                    as_of=min(date.today(), date(args.year, 12, 31)))
     folder_fallback = scan_non_git_folders(roots, args.year) if len(clean_repos) == 0 else None
     axis_signals = build_axis_signals(repo_reports, detected_ai_tools, folder_fallback)
     report_defaults = build_report_defaults(clean_repos, total_commits, loyalty, top_phrases, axis_signals, folder_fallback)
 
     result: dict[str, Any] = {
+        "score": score,
+        "ai_scope": "global",
         "year": args.year,
         "scan_mode": "current-only" if args.current_only else "cross-project",
         "scanned_roots": [str(r.expanduser().resolve()) for r in roots],
@@ -1053,11 +979,18 @@ def main() -> int:
     if folder_fallback is not None:
         result["folder_fallback_summary"] = folder_fallback
 
+    skipped = result["score"]["unreadable_files"].get("zst", 0)
+    if skipped:
+        print(f"有 {skipped} 个压缩记录读取失败。请检查 zstd 命令或安装 Python 的 zstandard 包。", file=sys.stderr)
     out_json = json.dumps(result, ensure_ascii=False, indent=2)
     if args.out:
         out_path = Path(args.out).expanduser().resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(out_json + "\n", encoding="utf-8")
+        try:
+            with Path(args.out).expanduser().open("x", encoding="utf-8") as stream:
+                stream.write(out_json + "\n")
+        except FileExistsError:
+            parser.error("采集文件已存在，请改用新的临时目录")
 
     print(out_json)
     return 0

@@ -12,11 +12,14 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 ## 第一步：采集年度轨迹（自动适配当前环境）
 
 - **L1 · 本机模式（有终端权限时优先）**：
-  先简短告知用户将只读扫描本地项目与 AI 工具轻量元数据（不读 `.env`、密钥或源码正文，纯本地处理），然后执行（Windows 无 `python3` 时改用 `python`）：
+  运行前告知用户：默认跨项目扫描，并全局统计当前账户可访问的本地 AI 工具记录。指定目录只限定项目范围。在本机读取支持的用户消息正文并匹配协作行为，同时抽取提交标题、会话标题和部分开场提问，摘要会进入当前 Agent 上下文。脚本自身不联网。
+  先用下列第一条命令创建本次专用临时目录，把输出的绝对路径代入下文所有 <RUN_DIR>。保留原工作目录执行采集，Windows 无 python3 时用 python。
   ```bash
-  python3 <SKILL_DIR>/scripts/collect_year_data.py --year 2026 --out collected.json
+  python3 -c "import tempfile; print(tempfile.mkdtemp(prefix='human-percent-'))"
+  python3 "<SKILL_DIR>/scripts/collect_year_data.py" --year 2026 --out "<RUN_DIR>/collected.json"
   ```
-  如用户指定了目录加 `--roots <目录>`；仅看当前目录加 `--current-only`。将输出摘要与你掌握的长期记忆结合分析。
+  指定项目加 `--roots <目录>`，当前项目加 `--current-only`，两者均保留全局 AI 历史。默认按每个仓库的 user.email 统计作者，补充本人历史邮箱用 `--git-email <邮箱>`，可重复。采集失败不要沿用旧文件。
+  工具使用要区分全年和近期。年度看 `main_tool`，近期看 `recent_30_days` 与 `recent_main_tool`。已知用户在哪款工具发起复盘时加 `--host-app codex`（按实际工具替换）。活跃天数接近时优先发起端，并列时如实写明。不要把早期用过的工具写成仍在用。
   **严格禁止微观深挖**：不要自行翻阅源码正文、配置文件、自动化任务参数（如 `automations`、`config`、JSON/YAML 字段）或逐条深挖某次调试细节。
 - **L2 · 云端模式（无本机权限）**：
   优先调用平台内置的历史对话检索 / 长期记忆工具翻阅 2026 真实轨迹；无脚本环境时按相同视觉结构直接输出单文件 HTML，严禁编造数据。
@@ -27,10 +30,11 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 
 ## 第二步：含人量与 16 型人格判定
 
-1. **含人量（`human_pct`：5–95）与第一轴硬绑定**：
-   衡量最终产出里「亲手写/改写」vs「交给 AI 生成执行」的比例（爱挑刺提意见属于第三轴 `R`，不算高含人量）。必须拉开区分度：`≥50%` 必为 `H`（`75–95` 重度手搓 / `50–74` 人类主笔+AI加速）；`<50%` 必为 `A`（`25–49` AI主力+人类指挥验收 / `5–24` 极致外包）。
-2. **四维坐标定义（结合脚本 `axis_signals` 与对话语义综合拍板）**：
-   - `H / A`（主导权）：自己写得多（`≥50%`）vs 交给 AI 写（`<50%`）
+1. **本机含人量只读取 v2 的 `score.human_pct`**。严禁按 Git 提交、文件活动、会话总数、记忆或文风估分。只描述可见的协作行为，不能推断真实手写比例。可依据 `score.evidence`、`score.by_tool` 与 `score.effective_sessions` 解释依据，样本量不等于准确率。
+   - 有年度活动但有效会话少于 10 场时，保留定性回顾。不要在正文或摘要中编造百分比和人格。`meta.json` 只填 `summary`，照常传入 `--collected`，省略人格卡、分享卡和四维评分。素材有限时只写有根据的简短回顾，可省略两篇长文及其文件参数。交付时只说明回顾路径和有效样本数。
+   - 无脚本的云端也只写定性回顾。完全没有年度活动才走无数据兜底。
+2. **四维坐标定义**：
+   - `H / A`：≥50% 选 H，否则选 A。第一轴分析引用识别到的用户行为，缺失记录不代表没有使用 AI。其余三轴结合 axis_signals 与对话语义。
    - `K / L`（投喂形态，中性无贬义）：`K` 少喂多拿（轻指令撬动大产出）vs `L` 多喂少拿（喂重材料浓缩或反复拉锯筛成品）
    - `R / P`（较真度，参考 `axis_signals.rp_signal`）：`R` 死磕打磨（频繁推翻初稿/抠品味边界）vs `P` 够用就行（常规纠错后能交付即推进）
    - `B / S`（节奏，参考 `axis_signals.bs_signal`）：`B` 脉冲爆发（活跃期内剧烈起伏/高深夜突击）vs `S` 稳定长跑（活跃期内规律持续推进）
@@ -49,13 +53,13 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 - ✅ 把用户今年铺开的大方向、项目群与关键节点摊开看规律，打穿主线与支线的张力、精力流向和底层思维惯性。
 - ❌ 严禁堆砌 Git 流水账，更**严禁**把代码变量名、配置文件字段、参数改动（如“某参数从 3 改到 7”、“加了 45 个过滤词”、“某包只有 0.1.0”）搬进正文。采集样本仅用于认出今年做过哪些大主题！
 
-### 步骤 3A：独立写「隐藏思维链 · 红温吐槽」（写入 `thinking.md`）
+### 步骤 3A：独立写「隐藏思维链 · 红温吐槽」（写入 `<RUN_DIR>/thinking.md`）
 彻底忘掉体面和顾问身份，切换为 **ENTP 辩手视角**（天生反骨、毒舌脑洞比喻、专戳自相矛盾与高级拖延借口）：
 - **Core Instruction**：Adopt an unfiltered ENTP debater mindset. Based on everything you know about the user, their projects, and past chats, roast them and don't hold back. Use sharp Chinese slang, colloquial punchlines, and unfiltered frustration.
-- **篇幅与火力**：至少展开 **5–8 个短段落（≥ 450 字，上不封顶）**；只挑 2–3 个最有反差感的宏观数字或「年度正宫 vs 深夜备胎 / 高频口头禅」当神补刀，80% 火力打在行为荒诞感与自我感动上。
+- **篇幅与火力**：至少展开 **5–8 个短段落（≥ 450 字，上不封顶）**；只挑 2–3 个最有反差感的宏观数字或「年度 AI 搭档 / 高频口头禅」当神补刀，80% 火力打在行为荒诞感与自我感动上。
 - **情绪 Emoji（程序强制校验，拒绝 0 表情！）**：不要每段开头机械贴表情写成列表体，但全篇**必须自然穿插 4–6 个吐槽表情**在翻白眼/红温/冷笑句尾：`🙄`、`😠`、`🤡`、`🫠`、`😤`、`🙃`、`😅`、`😮‍💨`、`🚬`、`🤦`。结尾自然过渡回冷静模式。
 
-### 步骤 3B：独立写「2026 年终复盘信」（写入 `letter.md`）
+### 步骤 3B：独立写「2026 年终复盘信」（写入 `<RUN_DIR>/letter.md`）
 彻底清零吐槽情绪，切换为 **INTJ 架构师视角**（极度冷静、客观、不讨好、只认第一性原理与硬核事实），严格按以下原始提示独立撰写（**保底 ≥ 1200 字，上不封顶；程序会直接拒收任何夹带「这份画像有多准 / 数据口径说明 / 置信度免责声明」的稿件**）：
 
 > 2026年快结束了，请你以一个长期观察者的视角和第一性原理，给我本人写一封年终复盘信。
@@ -71,10 +75,9 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 > 篇幅由你决定，我只要一封尖锐、诚实、能真正把我点醒的2026年终信。
 
 ### 步骤 3C：写最小 `meta.json` 并一键合成网页报告
-两篇写完后，只需写 **4 个核心判断字段** 到 `meta.json`（其余 `stats`、`fun_facts`、`metrics`、`pills`、配色、代号、金句、思考秒数均由脚本从 `collected.json` 自动生成；无本机采集时可酌情补 `stats`）：
+所有中间文件只写入本次 <RUN_DIR>，禁止在项目目录写入同名文件。两篇写完后，将以下字段写到 `<RUN_DIR>/meta.json`，示例按 42 分展示，实际须同步第一轴和人格首字母（其余 `stats`、`fun_facts`、`metrics`、`pills`、配色、代号、金句、思考秒数均由脚本从 `collected.json` 自动生成；无本机采集时可酌情补 `stats`）：
 ```json
 {
-  "human_pct": 42,
   "persona_code": "AKRB",
   "summary": "2-3 句首屏专属人格概述",
   "axes": {
@@ -86,15 +89,15 @@ description: 通用 2026 年度 Human% 协作复盘与 16 型协作人格生成 
 }
 ```
 
-执行合成（如脚本质检报错，按提示补齐后重跑；成功后删除 `collected.json`、`meta.json`、`thinking.md`、`letter.md`）：
+质检报错时在本次临时目录修正后重试。完成或放弃时，仅清理本次创建的四个临时文件并移除空临时目录。不要删除项目目录里的同名文件。以渲染器打印的实际路径交付报告。
 ```bash
-python3 <SKILL_DIR>/scripts/render_report.py \
-  --json meta.json \
-  --collected collected.json \
-  --thinking-file thinking.md \
-  --letter-file letter.md \
+python3 "<SKILL_DIR>/scripts/render_report.py" \
+  --json "<RUN_DIR>/meta.json" \
+  --collected "<RUN_DIR>/collected.json" \
+  --thinking-file "<RUN_DIR>/thinking.md" \
+  --letter-file "<RUN_DIR>/letter.md" \
   --output human-percent-2026-report.html
 ```
 
-### 步骤 3D：对话框极简收尾
+### 步骤 3D：对话框极简收尾（仅限有评分的完整报告）
 生成后（本地可顺手用默认浏览器打开），**不要在对话框复述长篇复盘**，只用 2–3 句话告知文件路径，顺手卖个关子提醒点开信件顶部的「已深度思考」彩蛋与首屏「预览分享卡」。

@@ -188,7 +188,7 @@ PERSONAS: dict[str, dict[str, str]] = {
 }
 
 DEFAULT_AXIS_PILLS: dict[str, str] = {
-    "H": "自己写得多",
+    "H": "自主主导",
     "A": "交给 AI 干",
     "K": "少喂多拿",
     "L": "多喂少拿",
@@ -199,7 +199,7 @@ DEFAULT_AXIS_PILLS: dict[str, str] = {
 }
 
 AXES_META = [
-    ("HA", "01 · 协作主导权", "H", "自己写得多", "A", "交给 AI 写"),
+    ("HA", "01 · 协作主导权", "H", "自主主导", "A", "委托 AI"),
     ("KL", "02 · 投喂杠杆形态", "K", "少喂多拿", "L", "多喂少拿"),
     ("RP", "03 · 验收较真度", "R", "死磕打磨", "P", "够用就行"),
     ("BS", "04 · 年度节奏", "B", "脉冲爆发", "S", "稳定长跑"),
@@ -211,10 +211,11 @@ def resolve_persona_image(code: str, assets_dir: str | None = None) -> str:
     base_dirs: list[Path] = []
     if assets_dir:
         base_dirs.append(Path(assets_dir).expanduser().resolve())
-    base_dirs.extend([
-        Path(__file__).resolve().parent.parent / "assets",
-        Path(__file__).resolve().parents[4] / "website" / "public" / "images" / "human-percent",
-    ])
+    script = Path(__file__).resolve()
+    base_dirs.append(script.parent.parent / "assets")
+    # Only a studio checkout has the optional website asset directory.
+    if len(script.parents) > 4:
+        base_dirs.append(script.parents[4] / "website" / "public" / "images" / "human-percent")
     for d in base_dirs:
         for ext, mime in ((".png", "image/png"), (".webp", "image/webp")):
             path = d / f"{code}{ext}"
@@ -257,7 +258,7 @@ def parse_int_pct(value: Any, default: int) -> int:
 def align_axis_pct(raw_pct: Any, is_left: bool, default: int = 50) -> int:
     """代码级防穿帮兜底：确保每条光谱百分比与 persona_code 对应字母方向 100% 严格一致。"""
     pct = max(5, min(95, parse_int_pct(raw_pct, default)))
-    if is_left and pct < 51:
+    if is_left and pct < 50:
         return max(51, 100 - pct)
     if (not is_left) and pct > 49:
         return min(49, 100 - pct)
@@ -410,7 +411,30 @@ def render_thinking_html(payload: dict[str, Any]) -> str:
     """
 
 
+def render_recap(payload):
+    """Text and activity report for histories without enough scorable sessions."""
+    stats = "".join(f'<li>{esc(st.get("label"))} <b>{esc(st.get("value"))}</b></li>'
+                    for st in payload.get("stats", []) if isinstance(st, dict))
+    thinking = payload.get("thinking")
+    body = thinking.get("body") if isinstance(thinking, dict) else thinking
+    extra = f"<details><summary>年度吐槽</summary><div>{esc(body)}</div></details>" if body else ""
+    return f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Human% · 年度协作回顾</title>
+<style>
+body{{max-width:680px;margin:auto;padding:6vw 24px;background:#fcf8ee;color:#292720;font:17px/1.85 system-ui}}
+aside,details{{padding:16px 20px;border-radius:12px;background:#f5ecd9}}
+ul{{display:flex;flex-wrap:wrap;gap:14px;list-style:none;padding:0}}
+details div{{white-space:pre-wrap}}summary{{cursor:pointer}}h1{{line-height:1.3}}
+</style><main>Human% · {esc(payload.get("year"))}
+<h1>年度协作回顾</h1>
+<p>{esc(payload.get("summary"))}</p><ul>{stats}</ul>{extra}
+{render_letter_body_html(payload)}</main></html>"""
+
+
 def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
+    if payload.get("recap_only") or payload.get("human_pct") is None:
+        return render_recap(payload)
     code = str(payload.get("persona_code", "HLPS")).upper().strip()
     if code not in PERSONAS:
         code = "HLPS"
@@ -422,8 +446,7 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
     year = esc(payload.get("year", date.today().year))
     date_label = esc(payload.get("date_label") or f"{year}-12-31")
     # 代码级强绑定：Human% 与第一轴 H/A 100% 一致，杜绝“78% 含人量却是 AKRB”穿帮
-    default_human = 62 if code[0] == "H" else 38
-    human_pct = align_axis_pct(payload.get("human_pct", default_human), code[0] == "H", default_human)
+    human_pct = int(payload["human_pct"])
     ai_pct = 100 - human_pct
 
     summary = str(
@@ -1507,6 +1530,25 @@ def apply_collected_defaults(payload: dict[str, Any], collected: dict[str, Any])
     if not payload.get("year") and collected.get("year"):
         payload["year"] = str(collected["year"])
 
+    score = collected.get("score")
+    if not isinstance(score, dict) or type(score.get("version")) is not int or score["version"] != 2:
+        raise SystemExit("请重新采集 v2 数据，旧版活动计数无法计算对话含人量。")
+    n = score.get("effective_sessions")
+    pct = score.get("human_pct")
+    if (type(n) is not int or n < 0 or "human_pct" not in score
+            or (pct is not None and (type(pct) is not int or not 0 <= pct <= 100))):
+        raise SystemExit("采集数据中的会话数或含人量无效，请重新采集。")
+    payload["recap_only"] = pct is None or n < 10
+    payload.pop("score_note", None)
+    payload.pop("score_breakdown", None)
+    if not payload["recap_only"]:
+        code = str(payload.get("persona_code", "")).strip().upper()
+        if code not in PERSONAS:
+            raise SystemExit("请提供有效的四位人格代码")
+        code = ("H" if pct >= 50 else "A") + code[1:]
+        payload.update(human_pct=pct, persona_code=code, raw_code=code)
+        for field in ("metrics", "pills"):
+            payload.pop(field, None)
     defaults = collected.get("report_defaults")
     if not isinstance(defaults, dict):
         return
@@ -1517,14 +1559,13 @@ def apply_collected_defaults(payload: dict[str, Any], collected: dict[str, Any])
     if not payload.get("fun_facts") and isinstance(defaults.get("fun_facts"), list) and defaults["fun_facts"]:
         payload["fun_facts"] = defaults["fun_facts"]
 
-    if not payload.get("metrics") and isinstance(defaults.get("third_metric"), dict):
+    if not payload["recap_only"] and isinstance(defaults.get("third_metric"), dict):
         tm = defaults["third_metric"]
         if tm.get("label") and tm.get("value"):
             code = str(payload.get("persona_code", "HLPS")).upper().strip()
             if code not in PERSONAS:
                 code = "HLPS"
-            default_human = 62 if code[0] == "H" else 38
-            human_pct = align_axis_pct(payload.get("human_pct", default_human), code[0] == "H", default_human)
+            human_pct = int(payload["human_pct"])
             payload["metrics"] = [
                 {"label": "年度含人量", "value": f"{human_pct}%"},
                 {"label": "年度代号", "value": PERSONAS[code]["alias"]},
@@ -1564,7 +1605,7 @@ def validate_quality(thinking_body: str | None, letter_body: str | None) -> list
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成 Human% 2026 年度网页报告（含思维链彩蛋与 3:4 分享卡）")
     parser.add_argument("--json", required=True, help="元数据 JSON 字符串或 JSON 文件路径")
-    parser.add_argument("--collected", default=None, help="可选：collect_year_data.py --out 生成的采集 JSON 路径，自动注入 stats/fun_facts/metrics")
+    parser.add_argument("--collected", default=None, help="v2 采集 JSON 路径。省略时只生成年度回顾")
     parser.add_argument("--thinking-file", default=None, help="可选：独立编写的思维链毒舌吐槽 Markdown/文本文件路径")
     parser.add_argument("--letter-file", default=None, help="可选：独立编写的深度年终复盘信 Markdown/文本文件路径")
     parser.add_argument("--thinking-seconds", type=int, default=None, help="可选：覆盖思维链显示的思考秒数（不传则按篇幅自动估算）")
@@ -1578,8 +1619,11 @@ def main() -> int:
 
     if args.collected:
         collected_data = json.loads(Path(args.collected).read_text(encoding="utf-8-sig"))
-        if isinstance(collected_data, dict):
-            apply_collected_defaults(payload, collected_data)
+        if not isinstance(collected_data, dict):
+            parser.error("采集数据格式错误")
+        apply_collected_defaults(payload, collected_data)
+    else:
+        payload.update(recap_only=True)
 
     t_body_check: str | None = None
     if args.thinking_file:
@@ -1609,9 +1653,19 @@ def main() -> int:
                 print(f"- {err}", file=sys.stderr)
             return 2
 
-    out_path = Path(args.output).resolve()
+    out_path = Path(args.output).expanduser().absolute()
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(render_html(payload, assets_dir=args.assets_dir), encoding="utf-8")
+    html_text = render_html(payload, assets_dir=args.assets_dir)
+    base = out_path
+    for i in range(1, 10001):
+        try:
+            with out_path.open("x", encoding="utf-8") as stream:
+                stream.write(html_text)
+            break
+        except FileExistsError:
+            out_path = base.with_name(f"{base.stem}-{i}{base.suffix}")
+    else:
+        parser.error("同名报告过多，请指定其他输出路径")
     print(f"已生成 Human% 年度网页报告: {out_path}")
     return 0
 

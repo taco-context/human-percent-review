@@ -734,8 +734,8 @@ def main() -> int:
         roots = get_default_scan_roots(cwd)
 
     repos = discover_git_repos(roots)
-    # 若在空工作目录（如 Codex 临时工作区）下默认父目录未发现任何仓库，自动扩大扫描常见代码目录
-    if not repos and not args.current_only and not args.roots:
+    # 若在空目录或孤立沙盒（如 Codex 工作区）下默认父目录仓库极少，自动补扫常见代码目录去重合并
+    if len(repos) < 2 and not args.current_only and not args.roots:
         extra_roots = [r for r in get_common_code_roots() if r not in roots]
         if extra_roots:
             roots = roots + extra_roots

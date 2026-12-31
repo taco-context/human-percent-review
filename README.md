@@ -47,7 +47,7 @@ npx skills add taco-context/human-percent-review
     <td align="center" width="25%"><img src="assets/HKRB.png" width="110" /><br/><b>我来吧 · MINE</b><br/><sub>看完 AI 的回答，你突然恢复了自主意识。</sub></td>
     <td align="center" width="25%"><img src="assets/HKRS.png" width="110" /><br/><b>人力「资源」 · TOOL</b><br/><sub>你调用了它的算力，它调用了你。</sub></td>
     <td align="center" width="25%"><img src="assets/HKPB.png" width="110" /><br/><b>已读不回用户 · SEEN</b><br/><sub>你说得对，但我有自己的想法。</sub></td>
-    <td align="center" width="25%"><img src="assets/HKPS.png" width="110" /><br/><b>实习生 · OKOK</b><br/><sub>好的，收到，我先学习一下。转正时间待定。</sub></td>
+    <td align="center" width="25%"><img src="assets/HKPS.png" width="110" /><br/><b>疑似正常人 · NORM</b><br/><sub>不熬夜、不返工、不跟 AI 吵架，稳定得像个假人。</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="assets/HLRB.png" width="110" /><br/><b>西西弗斯 · LOOP</b><br/><sub>你好不容易把工作推给了 AI，工作又滚了回来。</sub></td>
@@ -59,7 +59,7 @@ npx skills add taco-context/human-percent-review
     <td align="center"><img src="assets/AKRB.png" width="110" /><br/><b>大语言模型的小领导 · PUA!</b><br/><sub>官不大，意见不少。</sub></td>
     <td align="center"><img src="assets/AKRS.png" width="110" /><br/><b>人类水印 · MARK</b><br/><sub>主要作用是证明这份东西确实经过人手。</sub></td>
     <td align="center"><img src="assets/AKPB.png" width="110" /><br/><b>一句话的事 · EZPZ</b><br/><sub>别人说「一句话的事」是客套，你是实话。</sub></td>
-    <td align="center"><img src="assets/AKPS.png" width="110" /><br/><b>草履虫 · CVVV</b><br/><sub>接收刺激，作出反应。</sub></td>
+    <td align="center"><img src="assets/AKPS.png" width="110" /><br/><b>挂机选手 · AFK</b><br/><sub>屏幕亮了按一下，不改不卷，稳定收菜。</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="assets/ALRB.png" width="110" /><br/><b>女娲 · FIX-R</b><br/><sub>AI 负责捅破天，你负责补天。</sub></td>

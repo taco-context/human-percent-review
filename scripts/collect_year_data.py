@@ -43,6 +43,21 @@ SKIP_DIRS = {
     "AppData",
 }
 
+SKIP_SUFFIXES = (
+    ".app",
+    ".framework",
+    ".bundle",
+    ".xcodeproj",
+    ".xcworkspace",
+    ".photoslibrary",
+    ".pkg",
+)
+
+
+def is_skippable_dir(name: str) -> bool:
+    return name in SKIP_DIRS or name.startswith(".") or name.lower().endswith(SKIP_SUFFIXES)
+
+
 PHRASE_CANDIDATES = [
     "帮我", "修复", "重写", "重构", "不要", "不对", "再改", "检查", "优化",
     "为什么", "报错", "兜底", "太像", "直接", "整理", "精简", "别", "先看",
@@ -121,7 +136,7 @@ def discover_git_repos(roots: list[Path], max_depth: int = 3, limit: int = 50) -
                 dirs[:] = []
                 continue
 
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+            dirs[:] = [d for d in dirs if not is_skippable_dir(d)]
 
     return repos
 
@@ -223,7 +238,7 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
         if not root.exists() or not root.is_dir():
             continue
 
-        candidates = [p for p in sorted(root.iterdir()) if p.is_dir() and p.name not in SKIP_DIRS and not p.name.startswith(".")]
+        candidates = [p for p in sorted(root.iterdir()) if p.is_dir() and not is_skippable_dir(p.name)]
         if not candidates:
             candidates = [root]
 
@@ -240,7 +255,7 @@ def scan_non_git_folders(roots: list[Path], year: int, max_depth: int = 3, limit
                 if rel_depth >= max_depth:
                     dirs[:] = []
                 else:
-                    dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+                    dirs[:] = [d for d in dirs if not is_skippable_dir(d)]
 
                 for fname in files:
                     if fname.startswith("."):
@@ -474,7 +489,7 @@ def scan_vscode_family_ai(app_name: str, year: int) -> dict[str, Any]:
     for base in bases:
         for db_path in base.glob("*/state.vscdb"):
             try:
-                conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=1.0)
+                conn = sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True, timeout=1.0)
                 cur = conn.cursor()
                 cur.execute("SELECT value FROM ItemTable WHERE key IN ('composer.composerData', 'workbench.panel.aichat.view.aichat.chatdata')")
                 rows = cur.fetchall()

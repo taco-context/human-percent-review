@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Human% · 2026 年度 BYTI 网页报告生成器（纯标准库）
+Human% · 2026 年度协作复盘网页报告生成器（纯标准库）
 
 设计结构：
 1. 首屏 Hero（对齐 Human% 官方网页档案）：纯白极简画布、顶栏、左侧超大称号 + 微斜英文徽章 + 金句 + 简介 +「预览分享卡」按钮、右侧大插画
@@ -242,9 +242,21 @@ def render_paragraphs(text: str) -> str:
     return "".join(f"<p>{render_inline_md(p)}</p>" for p in parts)
 
 
-def align_axis_pct(raw_pct: int, is_left: bool) -> int:
+def parse_int_pct(value: Any, default: int) -> int:
+    """容错解析模型可能传入的百分比（支持 int/float/'62%'/'约 62%'/None/空串）。"""
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return int(round(value))
+    m = re.search(r"-?\d+(?:\.\d+)?", str(value))
+    if not m:
+        return default
+    return int(round(float(m.group(0))))
+
+
+def align_axis_pct(raw_pct: Any, is_left: bool, default: int = 50) -> int:
     """代码级防穿帮兜底：确保每条光谱百分比与 persona_code 对应字母方向 100% 严格一致。"""
-    pct = max(5, min(95, int(raw_pct)))
+    pct = max(5, min(95, parse_int_pct(raw_pct, default)))
     if is_left and pct < 51:
         return max(51, 100 - pct)
     if (not is_left) and pct > 49:
@@ -262,7 +274,7 @@ def render_axes_html(axes_data: dict[str, Any], code: str, human_pct: int) -> st
             left_pct = human_pct
         else:
             default_left_pct = 68 if is_left_winner else 32
-            left_pct = align_axis_pct(item.get("left_pct", default_left_pct), is_left_winner)
+            left_pct = align_axis_pct(item.get("left_pct", default_left_pct), is_left_winner, default_left_pct)
         right_pct = 100 - left_pct
         note = str(item.get("analysis") or item.get("note") or "").strip()
 
@@ -307,7 +319,10 @@ def render_letter_body_html(payload: dict[str, Any]) -> str:
                 flush_list()
                 out.append('<hr class="letter-hr" />')
                 continue
-            if line.startswith("### "):
+            if line.startswith("#### "):
+                flush_list()
+                out.append(f'<h4 class="letter-h4">{render_inline_md(line[5:].strip())}</h4>')
+            elif line.startswith("### "):
                 flush_list()
                 out.append(f'<h4 class="letter-h4">{render_inline_md(line[4:].strip())}</h4>')
             elif line.startswith("## "):
@@ -403,8 +418,8 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
     year = esc(payload.get("year", date.today().year))
     date_label = esc(payload.get("date_label") or f"{year}-12-31")
     # 代码级强绑定：Human% 与第一轴 H/A 100% 一致，杜绝“78% 含人量却是 AKRB”穿帮
-    raw_human = int(payload.get("human_pct", 62 if code[0] == "H" else 38))
-    human_pct = align_axis_pct(raw_human, code[0] == "H")
+    default_human = 62 if code[0] == "H" else 38
+    human_pct = align_axis_pct(payload.get("human_pct", default_human), code[0] == "H", default_human)
     ai_pct = 100 - human_pct
 
     summary = str(
@@ -428,11 +443,18 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
     if isinstance(metrics, list) and len(metrics) >= 3:
         for m in metrics[:3]:
             if isinstance(m, dict):
-                metric_pairs.append((str(m.get("label", "")), str(m.get("value", ""))))
+                lbl = str(m.get("label", "")).strip()
+                val = str(m.get("value", "")).strip()
+                # 防穿帮：如果分享卡指标里写了含人量或代号，强制与纠偏后的真实值同步
+                if "含人量" in lbl:
+                    val = f"{human_pct}%"
+                elif "代号" in lbl:
+                    val = persona["alias"]
+                metric_pairs.append((lbl, val))
     if len(metric_pairs) != 3:
         metric_pairs = [
             ("年度含人量", f"{human_pct}%"),
-            ("人格代号", persona["alias"]),
+            ("年度代号", persona["alias"]),
             ("AI 协作占比", f"{ai_pct}%"),
         ]
     metrics_html = "".join(
@@ -1330,19 +1352,21 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
       ctx.textAlign = 'right';
       ctx.fillText(d.dateLabel, W - 60, 52);
 
-      // 超大称号 + 微斜实心贴纸
+      // 超大称号 + 微斜实心贴纸（加 maxWidth 防超长标题与贴纸重叠）
+      ctx.font = '900 50px ' + fontSans;
+      const badgeTextW = ctx.measureText(d.alias).width;
+      const bw = badgeTextW + 72;
+      const bh = 86;
+
       const titleSize = d.name.length >= 7 ? 60 : (d.name.length >= 5 ? 86 : 100);
       ctx.fillStyle = '#1B1E1C';
       ctx.font = '800 ' + titleSize + 'px ' + fontSans;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(d.name, 60, 178);
+      ctx.fillText(d.name, 60, 178, W - 148 - bw);
 
       ctx.save();
       ctx.font = '900 50px ' + fontSans;
-      const badgeTextW = ctx.measureText(d.alias).width;
-      const bw = badgeTextW + 72;
-      const bh = 86;
       const bx = W - 60 - bw / 2;
       const by = 176;
       ctx.translate(bx, by);
@@ -1362,12 +1386,12 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
       drawSparkle(ctx, W - 116, 780, 48, d.star, 0.88);
 
       const finishRender = () => {{
-        // 居中原版金句
+        // 居中原版金句（加 maxWidth 防超长句出画）
         ctx.fillStyle = '#1B1E1C';
         ctx.font = '700 35px ' + fontSans;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(d.quote, W / 2, 1010);
+        ctx.fillText(d.quote, W / 2, 1010, W - 110);
 
         // 4 枚胶囊标签
         const gap = 18;
@@ -1384,7 +1408,7 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
           ctx.font = '700 26px ' + fontSans;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(p, px + pillW / 2, pillY + pillH / 2 + 1);
+          ctx.fillText(p, px + pillW / 2, pillY + pillH / 2 + 1, pillW - 22);
         }});
 
         // 虚线分割
@@ -1406,11 +1430,11 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
           ctx.font = '600 25px ' + fontSans;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          ctx.fillText(m.label, cx, 1216);
+          ctx.fillText(m.label, cx, 1216, colW - 20);
 
           ctx.fillStyle = '#1B1E1C';
           ctx.font = '800 48px ' + fontSans;
-          ctx.fillText(m.value, cx, 1256);
+          ctx.fillText(m.value, cx, 1256, colW - 20);
         }});
 
         // 底部落款
@@ -1419,7 +1443,7 @@ def render_html(payload: dict[str, Any], assets_dir: str | None = None) -> str:
         ctx.font = '500 21px ' + fontSans;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        ctx.fillText(d.footer, W / 2, H - 36);
+        ctx.fillText(d.footer, W / 2, H - 36, W - 110);
         ctx.globalAlpha = 1;
 
         const link = document.createElement('a');
@@ -1461,17 +1485,17 @@ def main() -> int:
     args = parser.parse_args()
 
     raw = args.json.strip()
-    payload = json.loads(raw) if raw.startswith("{") else json.loads(Path(raw).read_text(encoding="utf-8"))
+    payload = json.loads(raw) if raw.startswith("{") else json.loads(Path(raw).read_text(encoding="utf-8-sig"))
 
     if args.thinking_file:
-        t_body = Path(args.thinking_file).read_text(encoding="utf-8").strip()
+        t_body = Path(args.thinking_file).read_text(encoding="utf-8-sig").strip()
         if t_body:
             existing = payload.get("thinking")
             seconds = args.thinking_seconds or (existing.get("seconds") if isinstance(existing, dict) else 42) or 42
             payload["thinking"] = {"seconds": seconds, "body": t_body}
 
     if args.letter_file:
-        l_body = Path(args.letter_file).read_text(encoding="utf-8").strip()
+        l_body = Path(args.letter_file).read_text(encoding="utf-8-sig").strip()
         if l_body:
             payload["letter"] = l_body
 
